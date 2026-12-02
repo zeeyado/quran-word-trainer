@@ -23,12 +23,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Node 22.18 or later runs the TypeScript data scripts directly
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
+      - run: npm run lint
+      # compiles the data (with its checks), then runs the unit tests
+      - run: npm test
       - run: npm run build
 
       - uses: actions/configure-pages@v5

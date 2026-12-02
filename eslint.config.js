@@ -29,4 +29,22 @@ export default defineConfig([
       globals: globals.node,
     },
   },
+  {
+    // the browser tests run in Node and hand functions to the page, so they see both sets of globals
+    files: ['tests/**/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2023,
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
+  {
+    // the service worker runs in its own scope; the build fills in __SHELL__
+    files: ['scripts/sw-template.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2023,
+      globals: { ...globals.serviceworker, __SHELL__: 'readonly' },
+    },
+  },
 ])
