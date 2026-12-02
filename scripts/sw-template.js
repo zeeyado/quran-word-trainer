@@ -20,7 +20,10 @@ const AUDIO_CACHE = "qwt-audio-1";
 const SCOPE = new URL(self.registration.scope);
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL.map((p) => new URL(p, SCOPE).href))));
+  // Every file is asked for past the browser's own store ("reload"). The host lets a browser keep a file
+  // for ten minutes, and a page kept from the deploy before names script files that are gone by now.
+  const fresh = SHELL.map((p) => new Request(new URL(p, SCOPE).href, { cache: "reload" }));
+  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(fresh)));
 });
 
 self.addEventListener("activate", (event) => {
