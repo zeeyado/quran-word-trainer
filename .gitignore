@@ -29,6 +29,9 @@ pnpm-debug.log*
 # OS
 .DS_Store
 
+# Data pipeline: the raw API snapshot stays local
+data/raw
+
 # Docs (internal planning, large files)
 docs/
 

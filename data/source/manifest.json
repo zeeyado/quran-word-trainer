@@ -1,0 +1,171 @@
+{
+ "format": 1,
+ "source": "https://api.quran.com/api/v4",
+ "fetched": "2026-12-02T17:22:59.016Z",
+ "response_headers": {
+  "deprecation": "@1796083200",
+  "sunset": null,
+  "link": "<https://api-docs.quran.foundation/docs/quickstart/migration/>; rel=\"deprecation\"; type=\"text/html\", <https://apis.quran.foundation/content/api/v4>; rel=\"successor-version\""
+ },
+ "counts": {
+  "chapters": 114,
+  "verses": 6236,
+  "words": 77429
+ },
+ "word_fields": [
+  "kind",
+  "text_uthmani",
+  "text_qpc_hafs",
+  "code_v2",
+  "page_v2",
+  "line_v2",
+  "transliteration",
+  "translation"
+ ],
+ "reciters": [
+  {
+   "id": 1,
+   "name": "Abdul Basit Abdul Samad",
+   "style": "Mujawwad",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 76307
+  },
+  {
+   "id": 2,
+   "name": "Abdul Basit Abdul Samad",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 77937
+  },
+  {
+   "id": 3,
+   "name": "Abdur-Rahman as-Sudais",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 79513
+  },
+  {
+   "id": 4,
+   "name": "Abu Bakr al-Shatri",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 81857
+  },
+  {
+   "id": 5,
+   "name": "Hani ar-Rifai",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 79224
+  },
+  {
+   "id": 6,
+   "name": "Mahmoud Khaleel Al-Husary",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 79040
+  },
+  {
+   "id": 7,
+   "name": "Mishari Rashid al-`Afasy",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 80537
+  },
+  {
+   "id": 8,
+   "name": "Mohamed Siddiq al-Minshawi",
+   "style": "Mujawwad",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": false,
+   "segments": 86017
+  },
+  {
+   "id": 9,
+   "name": "Muhammad Siddiq al-Minshawi",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 79658
+  },
+  {
+   "id": 10,
+   "name": "Sa`ud ash-Shuraym",
+   "style": "Murattal",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 77373
+  },
+  {
+   "id": 12,
+   "name": "Mahmoud Khalil Al-Husary",
+   "style": "Muallim",
+   "in_recitations_list": true,
+   "in_chapter_reciters_list": true,
+   "segments": 81432
+  },
+  {
+   "id": 97,
+   "name": "Yasser ad-Dussary",
+   "style": "Murattal",
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": true,
+   "segments": 81056
+  },
+  {
+   "id": 161,
+   "name": "Khalifah Al Tunaiji",
+   "style": "Murattal",
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": true,
+   "segments": 78470
+  },
+  {
+   "id": 168,
+   "name": "Muhammad Siddiq al-Minshawi(with kids)",
+   "style": "Kids repeat",
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": true,
+   "segments": 157913
+  },
+  {
+   "id": 170,
+   "name": null,
+   "style": null,
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": false,
+   "segments": 79345
+  },
+  {
+   "id": 172,
+   "name": null,
+   "style": null,
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": false,
+   "segments": 81414
+  },
+  {
+   "id": 173,
+   "name": "Mishari Rashid al-`Afasy Streaming",
+   "style": "Murattal",
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": true,
+   "segments": 78042
+  },
+  {
+   "id": 174,
+   "name": null,
+   "style": null,
+   "in_recitations_list": false,
+   "in_chapter_reciters_list": false,
+   "segments": 80987
+  }
+ ]
+}
