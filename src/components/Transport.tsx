@@ -8,6 +8,8 @@ interface Props {
   canPrev: boolean;
   canNext: boolean;
   disabled: boolean;
+  /** My pace, once the word has been heard: where the big button goes on to. */
+  goOn: "next" | "first" | null;
   /** Read first: the silent wait that is running now. `id` is different for every wait. */
   wait: { id: number; ms: number } | null;
   inFocus: boolean;
@@ -20,14 +22,15 @@ interface Props {
 
 /**
  * One row, the main button in the middle: hear this word, previous word, the main button, next word, focus mode.
- * The main button is all a session needs. In My pace it plays the word and the next word then waits.
+ * The main button is all a session needs. In My pace it plays the word, and pressed again it goes on.
  * Used on the page and in focus mode.
  */
-export function Transport({ mode, phase, canPrev, canNext, disabled, wait, inFocus, onPrev, onNext, onToggle, onHear, onFocus }: Props) {
+export function Transport({ mode, phase, canPrev, canNext, disabled, goOn, wait, inFocus, onPrev, onNext, onToggle, onHear, onFocus }: Props) {
   const busy = phase !== "idle";
-  const mainLabel = busy
-    ? mode === "step" ? "Stop" : "Pause"
-    : mode === "listen" ? "Play" : mode === "readFirst" ? "Start: each word first, then its sound" : "Hear this word, then go on to the next";
+  const mainLabel = mode === "step"
+    ? goOn === "next" ? "Go on to the next word" : goOn === "first" ? "Go on: back to the first word" : "Hear this word"
+    : busy ? "Pause" : mode === "listen" ? "Play" : "Start: each word first, then its sound";
+  const mainIcon = mode === "step" ? (goOn ? "forward" : "play") : busy ? "pause" : "play";
   const hearLabel = phase === "waiting" ? "Hear it now" : "Hear this word once";
   const focusLabel = inFocus ? "Leave focus mode" : "Focus mode";
 
@@ -47,7 +50,7 @@ export function Transport({ mode, phase, canPrev, canNext, disabled, wait, inFoc
         <Icon name="prev" />
       </button>
       <button type="button" className="round round--main" onClick={onToggle} disabled={disabled} aria-label={mainLabel} title={`${mainLabel} (Space)`}>
-        <Icon name={busy ? "pause" : "play"} />
+        <Icon name={mainIcon} />
         {wait && (
           // the ring fills while the word waits in silence; the sound comes when it is full
           <svg className="ring" key={wait.id} viewBox="0 0 36 36" style={{ "--wait": `${wait.ms}ms` } as CSSProperties} aria-hidden="true" focusable="false">

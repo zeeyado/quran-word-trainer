@@ -4,8 +4,8 @@
 // Three ways to practise:
 //   listen     the recitation runs and the words follow it
 //   readFirst  each word is shown in silence for a while, then its sound is played, then the next word
-//   step       each word waits for the learner: a press plays its sound, then the next word is shown
-//              and waits. The learner can also step, or hear a word, without moving on.
+//   step       nothing moves by itself. The big button plays the sound of the word on screen, and the
+//              word stays; pressed again, it goes on to the next word, in silence.
 //
 // "Your turn" (listen only): when a verse ends, the sound is held and the verse is shown again in
 // silence at the pace it was recited, for the learner to say aloud. A recording that already leaves
@@ -55,6 +55,16 @@ type Run =
   | { kind: "slice"; step: number; advance: boolean }
   | { kind: "wait"; step: number }
   | { kind: "echo"; first: number; last: number; virtual: number; lastTick: number; holdAt: number; held: boolean };
+
+/**
+ * My pace: the step that "go on" shows after step `index`. Inside the chosen ayahs it is the next
+ * step, and after their last one their first again. Outside them it is the next step of the surah.
+ */
+export function nextInStep(t: Timings, opts: Pick<PlayerOptions, "fromVerse" | "toVerse">, index: number): number {
+  const r = rangeOf(t, opts.fromVerse, opts.toVerse);
+  if (index >= r.first && index <= r.last) return index < r.last ? index + 1 : r.first;
+  return index + 1 < t.steps.length ? index + 1 : r.first;
+}
 
 const DEFAULTS: PlayerOptions = { mode: "listen", speed: 1, holdMs: 2000, yourTurn: false, repeat: 1, fromVerse: 1, toVerse: 9999 };
 
@@ -225,11 +235,11 @@ export class Player {
   /** The main button. */
   toggle(): void {
     if (!this.timings || this.timings.steps.length === 0) return;
+    if (this.opts.mode === "step") { this.patch({ error: null }); this.stepPress(); return; }
     if (this.state.phase !== "idle") { this.stop(); return; }
     this.patch({ error: null });
     if (this.opts.mode === "listen") this.startListen();
-    else if (this.opts.mode === "readFirst") this.startReadFirst();
-    else this.startStep();
+    else this.startReadFirst();
   }
 
   stop(): void {
@@ -350,7 +360,6 @@ export class Player {
       const first = this.range().first;
       this.patch({ pass: this.passesDone + 1 });
       if (this.opts.mode === "readFirst") { this.audio?.pause(); this.leftAfter = null; this.beginWait(first); return; }
-      if (this.opts.mode === "step") { this.audio?.pause(); this.leftAfter = null; this.rest(first); return; }
       const a = this.audio!;
       a.currentTime = t.steps[first].start / 1000;
       this.leftAfter = null;
@@ -386,24 +395,19 @@ export class Player {
     this.beginWait(i);
   }
 
-  /** My pace: play the sound of the word on screen; when it ends the next word is shown and waits. */
-  private startStep(): void {
-    const r = this.range();
+  /**
+   * My pace, the big button. The first press plays the sound of the word on screen, and the word stays.
+   * The next press goes on to the next word in silence, also while the sound still runs.
+   */
+  private stepPress(): void {
+    const t = this.timings!;
     const i = this.state.index;
-    if (this.finished || i < r.first || i > r.last) {
-      // after the end of the range, or outside it: first back to its first word, in silence
-      this.finished = false;
-      this.passesDone = 0;
-      this.patch({ pass: 1 });
-      if (i !== r.first) { this.setIndex(r.first); return; }
-    }
-    this.playSlice(i, true);
-  }
-
-  /** My pace: show step `i` and wait for the learner. */
-  private rest(i: number): void {
-    this.run = { kind: "none" };
-    this.setIndex(i);
+    this.finished = false;
+    if (!this.state.heard) { this.playSlice(i, false); return; }
+    this.halt();
+    const next = nextInStep(t, this.opts, i);
+    if (next === i) { this.patch({ phase: "idle", buffering: false, heard: false }); return; } // a range of one step
+    this.setIndex(next);
     this.patch({ phase: "idle", buffering: false });
   }
 
@@ -479,7 +483,6 @@ export class Player {
       this.leftAfter = run.step;
       if (!run.advance) { this.run = { kind: "none" }; this.patch({ phase: "idle", buffering: false }); return; }
       if (run.step + 1 > this.range().last) { this.run = { kind: "none" }; this.passEnd(); return; }
-      if (this.opts.mode === "step") { this.rest(run.step + 1); return; }
       this.beginWait(run.step + 1);
       return;
     }

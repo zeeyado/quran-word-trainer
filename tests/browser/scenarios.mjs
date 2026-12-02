@@ -339,43 +339,58 @@ await scenario("my-pace", async ({ page }) => {
   await page.goto(URL_);
   const u = ui(page);
   await u.ready();
+  await openSettings(page);
+  await page.click('dialog .check:has-text("Transliteration") input');
+  await closeSettings(page);
   await setMode(page, "My pace");
+  const translit = () => page.evaluate(() => document.querySelector(".stage__transliteration")?.textContent ?? null);
   await u.byLabel("Next word");
   await u.byLabel("Next word");
   assert((await u.current()) === steps1[2].text, "next did not move two words");
   assert((await u.audio()) === null || (await u.audio()).paused, "stepping made a sound");
-  // one press of the big button: the sound of this word, then the next word, which waits in silence
+  assert((await u.mainLabel()) === "Hear this word" && (await translit()) === null, `before the sound the big button says "${await u.mainLabel()}" and the transliteration is "${await translit()}"`);
+  // first press of the big button: the sound of this word, and the word stays, with its transliteration
   await u.main();
   await until(async () => { const a = await u.audio(); return a && !a.paused; }, "the word's sound");
   const a0 = await u.audio();
-  assert((await u.current()) === steps1[2].text, "the word changed before its sound");
   await until(async () => (await u.audio()).paused, "the sound to stop");
   const a1 = await u.audio();
-  await until(async () => (await u.current()) === steps1[3].text, "the next word to come by itself");
   assert(a0.t >= steps1[2].start - 5 && a0.t < steps1[2].end, `sound began at ${Math.round(a0.t)} ms, the word is ${steps1[2].start} to ${steps1[2].end} ms`);
   assert(a1.t >= steps1[2].end - 5 && a1.t < steps1[2].end + 250, `sound stopped at ${Math.round(a1.t)} ms, the word ends at ${steps1[2].end} ms`);
-  await sleep(700);
-  assert((await u.current()) === steps1[3].text && (await u.audio()).paused, "the next word did not wait for a press");
-  assert((await u.mainLabel()).startsWith("Hear this word"), `while the word waits the big button says "${await u.mainLabel()}"`);
+  await sleep(1200);
+  const shown = await translit();
+  assert((await u.current()) === steps1[2].text, "the word changed by itself after its sound");
+  assert(shown, "the transliteration went away after the sound, before the learner went on");
+  assert((await u.mainLabel()) === "Go on to the next word", `after the sound the big button says "${await u.mainLabel()}"`);
+  // second press of the same button: the next word, in silence, without the transliteration
+  await u.main();
+  await sleep(300);
+  assert((await u.current()) === steps1[3].text && (await u.audio()).paused, "the second press did not go on to the next word in silence");
+  assert((await u.mainLabel()) === "Hear this word" && (await translit()) === null, "the next word did not start as unheard");
+  // a press while the sound still runs goes on at once
+  await u.main();
+  await until(async () => !(await u.audio()).paused, "the sound of word 4");
+  await openSettings(page);
+  await page.selectOption('[aria-label="Last ayah to practise"]', "1");
+  await closeSettings(page);
+  await until(async () => (await u.audio()).paused, "the sound of word 4 to stop");
+  // word 4 is the last word of the chosen ayah: going on from it leads back to its first word
+  assert((await u.mainLabel()) === "Go on: back to the first word", `on the last word of the range the big button says "${await u.mainLabel()}"`);
+  await u.main();
+  await sleep(300);
+  assert((await u.current()) === steps1[0].text && (await u.audio()).paused, `going on from the last word shows "${await u.current()}"`);
+  await u.main();
+  await until(async () => !(await u.audio()).paused, "the sound of word 1");
+  await u.main();
+  await sleep(200);
+  assert((await u.current()) === steps1[1].text && (await u.audio()).paused, "a press during the sound did not stop it and go on");
   // the speaker button plays a word and stays on it
   await u.byLabel("Hear this word once");
   await until(async () => !(await u.audio()).paused, "the speaker button's sound");
   await until(async () => (await u.audio()).paused, "that sound to stop");
   await sleep(300);
-  assert((await u.current()) === steps1[3].text, "the speaker button moved on to another word");
-  // the last word of the chosen ayahs: its sound, then a stop; the press after that goes back to the first word in silence
-  await openSettings(page);
-  await page.selectOption('[aria-label="Last ayah to practise"]', "1");
-  await closeSettings(page);
-  await u.main();
-  await until(async () => !(await u.audio()).paused, "the last word's sound");
-  await until(async () => (await u.audio()).paused, "the last word's sound to stop");
-  await sleep(300);
-  assert((await u.current()) === steps1[3].text, "after the last word of the range another word was shown");
-  await u.main();
-  await sleep(300);
-  assert((await u.current()) === steps1[0].text && (await u.audio()).paused, `the press after the end shows "${await u.current()}", sound paused: ${(await u.audio()).paused}`);
-  return `one press played word 3 (${steps1[2].start} ms to ${Math.round(a1.t - steps1[2].end)} ms after its end), then word 4 came and waited; the speaker button played word 4 and stayed; after the last word of the range the next press went back to word 1 in silence`;
+  assert((await u.current()) === steps1[1].text, "the speaker button moved on to another word");
+  return `first press: the sound of word 3 (${steps1[2].start} ms to ${Math.round(a1.t - steps1[2].end)} ms after its end), the word and its transliteration "${shown}" stay; second press: word 4 in silence; from the last word of the range the button leads back to the first; a press during the sound goes on at once; the speaker button plays and stays`;
 });
 
 await scenario("tap-a-word", async ({ page }) => {
@@ -559,7 +574,7 @@ await scenario("says-what-it-does", async ({ page }) => {
   const line = () => page.evaluate(() => { const e = document.querySelector(".app .hint--mode"); return e && e.getBoundingClientRect().height > 0 ? e.textContent : null; });
   const seen = {};
   for (const m of ["Read first", "My pace", "Listen"]) { await setMode(page, m); seen[m] = await line(); }
-  assert(seen["Listen"]?.includes("Tap a word") && seen["Read first"]?.includes("silence") && seen["My pace"]?.includes("waits for you"), JSON.stringify(seen));
+  assert(seen["Listen"]?.includes("Tap a word") && seen["Read first"]?.includes("silence") && seen["My pace"]?.includes("Press again to go on"), JSON.stringify(seen));
   return `the line under the switch: Listen "${seen["Listen"]}"; Read first "${seen["Read first"]}"; My pace "${seen["My pace"]}"`;
 }, { viewport: { width: 390, height: 844 } });
 

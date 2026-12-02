@@ -4,6 +4,7 @@ import { loadTimings, loadWords } from "./data/load";
 import type { Timings } from "./data/types";
 import { findStep } from "./lib/steps";
 import { usePlayer } from "./player/usePlayer";
+import { nextInStep } from "./player/player";
 import type { PlayerOptions } from "./player/player";
 import { useLoadable } from "./hooks/useLoadable";
 import { SPEED, useSettings } from "./hooks/useSettings";
@@ -229,6 +230,7 @@ export default function App() {
       canPrev={state.index > 0}
       canNext={timings !== null && state.index < timings.steps.length - 1}
       disabled={!ready}
+      goOn={settings.mode === "step" && state.heard && timings ? (nextInStep(timings, options, state.index) > state.index ? "next" : "first") : null}
       wait={state.phase === "waiting" ? { id: state.waits, ms: settings.holdSeconds * 1000 } : null}
       inFocus={inFocus}
       onPrev={() => player.prev()}
