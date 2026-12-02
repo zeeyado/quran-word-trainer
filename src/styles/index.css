@@ -248,8 +248,10 @@ select {
   transition: opacity 0.15s ease;
 }
 
+/* The words around the marked one are there to be read ahead, so they stay readable: at 0.6 their
+   contrast against the page is 6.4 in the dark theme and 4.8 in the light one (at 0.4 it was 3.5 and 2.6). */
 .w--dim {
-  opacity: 0.4;
+  opacity: 0.6;
 }
 
 /* a word can be tapped to hear it */
