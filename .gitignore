@@ -29,8 +29,10 @@ pnpm-debug.log*
 # OS
 .DS_Store
 
-# Data pipeline: the raw API snapshot stays local
+# Data pipeline: the raw API snapshot stays local, compiled files are rebuilt by `npm run data`
 data/raw
+public/data
+src/generated
 
 # Docs (internal planning, large files)
 docs/

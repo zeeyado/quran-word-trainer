@@ -1,0 +1,53 @@
+{
+  "about": "The reciters the app offers, in the order shown. id is the reciter's id in data/source/timings. audio: surah number to a local copy under public/ that browsers can seek in exactly (made by scripts/data/make-audio-copy.mjs). skip: surahs left out for this reciter, each with the measured reason. echo: 'pause' when the recording leaves silence for the learner after each verse, 'children' when children repeat each phrase.",
+  "reciters": [
+    {
+      "id": 7,
+      "name": "Mishari al-Afasy",
+      "arabic": "مشاري راشد العفاسي",
+      "label": null,
+      "echo": null,
+      "audio": {
+        "1": "audio/7/1.mp3"
+      }
+    },
+    {
+      "id": 12,
+      "name": "Mahmoud Khalil al-Husary",
+      "arabic": "محمود خليل الحصري",
+      "label": "teaching (Muallim)",
+      "echo": "pause"
+    },
+    {
+      "id": 6,
+      "name": "Mahmoud Khalil al-Husary",
+      "arabic": "محمود خليل الحصري",
+      "label": null,
+      "echo": null,
+      "audio": {
+        "52": "audio/6/52.mp3"
+      }
+    },
+    {
+      "id": 168,
+      "name": "Muhammad Siddiq al-Minshawi",
+      "arabic": "محمد صديق المنشاوي",
+      "label": "with children",
+      "echo": "children",
+      "audio": {
+        "1": "audio/168/1.mp3"
+      },
+      "skip": {
+        "4": "963 of the 3747 words have no time of their own; one step shows 53 words (data/REPORT.md, snapshot 2026-12-02)",
+        "12": "820 of the 1777 words have no time of their own; one step shows 46 words (data/REPORT.md, snapshot 2026-12-02)"
+      }
+    },
+    {
+      "id": 173,
+      "name": "Mishari al-Afasy",
+      "arabic": "مشاري راشد العفاسي",
+      "label": "second recording",
+      "echo": null
+    }
+  ]
+}

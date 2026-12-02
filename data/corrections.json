@@ -1,0 +1,19 @@
+{
+  "about": "Hand-made corrections to single verses of the timing source, each with the measurement behind it. Applied by scripts/data/compile.ts before anything else. move: 'span and entries' moves the verse's start, end and every entry by move_ms; 'entries' moves only the entries.",
+  "corrections": [
+    {
+      "reciter": 7,
+      "verse": "60:12",
+      "move": "span and entries",
+      "move_ms": 5570,
+      "why": "In the source this verse's span (364870 to 414730 ms) starts 5570 ms before the span of 60:11 ends (370440 ms), and its entries are laid over the last words of 60:11. In the audio the verse joins are points of digital silence: 370.35 to 370.46 s and then 420.74 to 420.81 s (measured 2026-12-02 on the 8 kHz decode of the file). So 60:12 is recited from 370440 ms. Moving span and entries by 5570 ms puts the span at 370440 to 420300 ms, inside those two joins."
+    },
+    {
+      "reciter": 7,
+      "verse": "60:13",
+      "move": "entries",
+      "move_ms": 50495,
+      "why": "In the source this verse's span is 420800 to 446500 ms, and the audio has a verse join at 420.74 to 420.81 s and ends at 446.46 s (measured 2026-12-02), so the span is right. Its entries run from 370305 to 395920 ms, which is the audio of 60:12 and already has that verse's own entries. They start exactly where 60:11's entries end, as if 60:12 were absent, so they are the entries of an older cut of the file that lacked 60:12. Moved by 50495 ms (span start minus first entry) the last entry ends at 446415 ms, 85 ms before the span end."
+    }
+  ]
+}
