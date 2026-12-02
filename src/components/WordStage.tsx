@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 import type { Step, Verse } from "../data/types";
 import type { View } from "../hooks/useSettings";
 import { useQcfFonts } from "../hooks/useQcfFonts";
@@ -96,6 +97,35 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
     if (word > 0) onWord(verse, word);
   };
 
+  const cells = shown.map((t, i) => {
+    const index = from + i;
+    const current = index >= a && index <= b;
+    const far = view === "context" && (index < a - 1 || index > b + 1);
+    const ready = fontReady(t.page);
+    const cls = `w${current ? " w--current" : " w--dim"}${far ? " w--far" : ""}${t.pos === 0 ? " w--end" : ""}${ready ? "" : " w--plain"}`;
+    return (
+      <span
+        key={t.id}
+        className={cls}
+        data-text={t.text}
+        data-word={`${t.verse}:${t.pos}`}
+        role="img"
+        aria-label={t.text}
+        style={ready ? { fontFamily: `"${qcfFontFamily(t.page, variant, theme)}"` } : undefined}
+      >
+        {ready ? t.code : t.text}
+      </span>
+    );
+  });
+  // a verse-end mark stays on the line of the last word: the two are never broken apart
+  const line: ReactNode[] = [];
+  for (let i = 0; i < shown.length; i++) {
+    if (shown[i].pos !== 0 && shown[i + 1]?.pos === 0) {
+      line.push(<span key={`${shown[i].id}+`} className="nb">{cells[i]}{cells[i + 1]}</span>);
+      i++;
+    } else line.push(cells[i]);
+  }
+
   const words = verses[step.verse - 1]?.words.slice(step.first - 1, step.last) ?? [];
   const count = b - a + 1;
   const size = count === 1 ? "one" : count <= 3 ? "few" : "many";
@@ -109,26 +139,7 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
       </div>
 
       <div className="stage__arabic" dir="rtl" lang="ar" ref={scroller} onCopy={onCopy} onClick={onClick}>
-        {shown.map((t, i) => {
-          const index = from + i;
-          const current = index >= a && index <= b;
-          const far = view === "context" && (index < a - 1 || index > b + 1);
-          const ready = fontReady(t.page);
-          const cls = `w${current ? " w--current" : " w--dim"}${far ? " w--far" : ""}${t.pos === 0 ? " w--end" : ""}${ready ? "" : " w--plain"}`;
-          return (
-            <span
-              key={t.id}
-              className={cls}
-              data-text={t.text}
-              data-word={`${t.verse}:${t.pos}`}
-              role="img"
-              aria-label={t.text}
-              style={ready ? { fontFamily: `"${qcfFontFamily(t.page, variant, theme)}"` } : undefined}
-            >
-              {ready ? t.code : t.text}
-            </span>
-          );
-        })}
+        {line}
       </div>
 
       {showTransliteration && <div className="stage__transliteration">{words.map((w) => w.translit).filter(Boolean).join(" ")}</div>}

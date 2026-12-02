@@ -600,6 +600,35 @@ await scenario("views", async ({ page }) => {
   return `a first visit shows the whole verse; one word: 1 shown; with neighbours: 5 shown right to left, 1 marked; whole verse: ${verse.all} shown (${want - 1} words and the end mark), 1 marked`;
 });
 
+await scenario("end-mark-with-last-word", async ({ page }) => {
+  // at whatever width the verse wraps, its end mark is on the line of its last word
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  await until(() => page.evaluate(() => !document.querySelector(".stage .w--plain")), "the page font");
+  let checked = 0, wrapped = 0; const apart = [];
+  for (const ayah of [2, 7]) {
+    await page.selectOption('[aria-label="Go to ayah"]', String(ayah));
+    await until(async () => (await u.ref()) === `1:${ayah}`, `ayah ${ayah}`);
+    for (let w = 300; w <= 440; w += 10) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await sleep(60);
+      const got = await page.evaluate(() => {
+        const ws = [...document.querySelectorAll(".stage .w")];
+        const mid = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        return { isEnd: ws.at(-1).classList.contains("w--end"), end: mid(ws.at(-1)), last: mid(ws.at(-2)), first: mid(ws[0]), h: ws.at(-2).getBoundingClientRect().height };
+      });
+      assert(got.isEnd, "the last thing shown is not the verse-end mark");
+      checked++;
+      if (Math.abs(got.first - got.last) > got.h / 2) wrapped++;
+      if (Math.abs(got.end - got.last) > got.h / 2) apart.push(`ayah ${ayah} at ${w} px`);
+    }
+  }
+  assert(apart.length === 0, `the end mark is on another line than the last word: ${apart.join(", ")}`);
+  assert(wrapped > 0, "the verses never wrapped, so nothing was tried");
+  return `ayahs 2 and 7 at ${checked} widths from 300 to 440 px (the verse wrapped at ${wrapped}): the end mark is always on the line of the last word`;
+}, { viewport: { width: 390, height: 844 } });
+
 await scenario("several-words-step", async ({ page }) => {
   // surah 35 verse 1, reciter 7: twelve words have no times of their own and are shown together
   await page.goto(URL_);

@@ -254,6 +254,16 @@ select {
   opacity: 0.6;
 }
 
+/* the last word of a verse and its end mark */
+.nb {
+  white-space: nowrap;
+}
+.stage[data-view="context"] .nb {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
 /* a word can be tapped to hear it */
 .stage--tap .w:not(.w--end) {
   cursor: pointer;
