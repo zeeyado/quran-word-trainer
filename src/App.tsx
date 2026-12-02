@@ -220,17 +220,19 @@ export default function App() {
     <p className="stage__status">Loading...</p>
   );
 
-  const transport = (
+  const transport = (inFocus: boolean) => (
     <Transport
       mode={settings.mode}
       phase={state.phase}
       canPrev={state.index > 0}
       canNext={timings !== null && state.index < timings.steps.length - 1}
       disabled={!ready}
+      inFocus={inFocus}
       onPrev={() => player.prev()}
       onNext={() => player.next()}
       onToggle={() => player.toggle()}
       onHear={() => player.hear()}
+      onFocus={inFocus ? exitFocus : enterFocus}
     />
   );
 
@@ -281,17 +283,12 @@ export default function App() {
         </main>
 
         <footer className="foot">
-          {transport}
+          {transport(false)}
           <div className="foot__row">
             <ModeSwitch mode={settings.mode} onChange={(mode) => setSettings({ mode })} />
             {speed}
           </div>
-          <div className="foot__row">
-            {progress}
-            <button type="button" className="icon-btn" onClick={enterFocus} disabled={!ready} aria-label="Focus mode" title="Focus mode (F)">
-              <Icon name="expand" />
-            </button>
-          </div>
+          {progress}
         </footer>
       </div>
 
@@ -301,13 +298,8 @@ export default function App() {
           {!controlsVisible && <p className="focus__hint">Tap for the controls</p>}
           {controlsVisible && (
             <div className="focus__controls" onClick={(e) => e.stopPropagation()}>
-              {transport}
-              <div className="foot__row">
-                {speed}
-                <button type="button" className="icon-btn" onClick={exitFocus} aria-label="Leave focus mode" title="Leave focus mode (Escape)">
-                  <Icon name="close" />
-                </button>
-              </div>
+              {transport(true)}
+              {speed}
               {progress}
             </div>
           )}

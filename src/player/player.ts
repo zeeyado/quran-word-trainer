@@ -4,7 +4,8 @@
 // Three ways to practise:
 //   listen     the recitation runs and the words follow it
 //   readFirst  each word is shown in silence for a while, then its sound is played, then the next word
-//   step       nothing moves by itself; the learner steps and asks for the sound
+//   step       each word waits for the learner: a press plays its sound, then the next word is shown
+//              and waits. The learner can also step, or hear a word, without moving on.
 //
 // "Your turn" (listen only): when a verse ends, the sound is held and the verse is shown again in
 // silence at the pace it was recited, for the learner to say aloud. A recording that already leaves
@@ -226,7 +227,7 @@ export class Player {
     this.patch({ error: null });
     if (this.opts.mode === "listen") this.startListen();
     else if (this.opts.mode === "readFirst") this.startReadFirst();
-    else this.hear();
+    else this.startStep();
   }
 
   stop(): void {
@@ -268,7 +269,7 @@ export class Player {
       this.patch({ phase: "playing" });
       if (a.paused) this.startAudio();
       this.loop();
-    } else if (run.kind === "wait" || (run.kind === "slice" && run.advance)) {
+    } else if (this.opts.mode === "readFirst" && (run.kind === "wait" || (run.kind === "slice" && run.advance))) {
       window.clearTimeout(this.timer);
       this.audio?.pause();
       this.leftAfter = null;
@@ -335,6 +336,7 @@ export class Player {
       const first = this.range().first;
       this.patch({ pass: this.passesDone + 1 });
       if (this.opts.mode === "readFirst") { this.audio?.pause(); this.leftAfter = null; this.beginWait(first); return; }
+      if (this.opts.mode === "step") { this.audio?.pause(); this.leftAfter = null; this.rest(first); return; }
       const a = this.audio!;
       a.currentTime = t.steps[first].start / 1000;
       this.leftAfter = null;
@@ -368,6 +370,27 @@ export class Player {
     // after a wait, so the audio is started and paused at once now, while the press still counts.
     if (a.paused) { const p = a.play(); if (p) p.catch(() => {}); a.pause(); }
     this.beginWait(i);
+  }
+
+  /** My pace: play the sound of the word on screen; when it ends the next word is shown and waits. */
+  private startStep(): void {
+    const r = this.range();
+    const i = this.state.index;
+    if (this.finished || i < r.first || i > r.last) {
+      // after the end of the range, or outside it: first back to its first word, in silence
+      this.finished = false;
+      this.passesDone = 0;
+      this.patch({ pass: 1 });
+      if (i !== r.first) { this.setIndex(r.first); return; }
+    }
+    this.playSlice(i, true);
+  }
+
+  /** My pace: show step `i` and wait for the learner. */
+  private rest(i: number): void {
+    this.run = { kind: "none" };
+    this.setIndex(i);
+    this.patch({ phase: "idle", buffering: false });
   }
 
   private beginWait(i: number): void {
@@ -442,6 +465,7 @@ export class Player {
       this.leftAfter = run.step;
       if (!run.advance) { this.run = { kind: "none" }; this.patch({ phase: "idle", buffering: false }); return; }
       if (run.step + 1 > this.range().last) { this.run = { kind: "none" }; this.passEnd(); return; }
+      if (this.opts.mode === "step") { this.rest(run.step + 1); return; }
       this.beginWait(run.step + 1);
       return;
     }

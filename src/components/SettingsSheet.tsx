@@ -163,7 +163,7 @@ export function SettingsSheet({ open, onClose, settings, onChange, versesCount, 
 
         <section>
           <h3>Keys</h3>
-          <p className="hint">Space: play or pause. Right and Left arrow: next and previous word. R or Enter: hear the word. F: focus mode. Escape: close.</p>
+          <p className="hint">Space: the big button. Right and Left arrow: next and previous word. R or Enter: hear the word once. F: focus mode. Escape: close.</p>
         </section>
       </div>
     </dialog>

@@ -3,7 +3,7 @@ import type { Mode } from "../player/player";
 const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: "listen", label: "Listen", hint: "The recitation runs and the words follow it" },
   { value: "readFirst", label: "Read first", hint: "Each word waits in silence, then you hear it" },
-  { value: "step", label: "My pace", hint: "You move word by word and ask for the sound" },
+  { value: "step", label: "My pace", hint: "Each word waits for you: press play to hear it and move on" },
 ];
 
 export function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {

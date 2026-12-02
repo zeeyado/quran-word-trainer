@@ -338,15 +338,38 @@ await scenario("my-pace", async ({ page }) => {
   await u.byLabel("Next word");
   assert((await u.current()) === steps1[2].text, "next did not move two words");
   assert((await u.audio()) === null || (await u.audio()).paused, "stepping made a sound");
-  await u.main(); // hear this word
+  // one press of the big button: the sound of this word, then the next word, which waits in silence
+  await u.main();
   await until(async () => { const a = await u.audio(); return a && !a.paused; }, "the word's sound");
   const a0 = await u.audio();
+  assert((await u.current()) === steps1[2].text, "the word changed before its sound");
   await until(async () => (await u.audio()).paused, "the sound to stop");
   const a1 = await u.audio();
+  await until(async () => (await u.current()) === steps1[3].text, "the next word to come by itself");
   assert(a0.t >= steps1[2].start - 5 && a0.t < steps1[2].end, `sound began at ${Math.round(a0.t)} ms, the word is ${steps1[2].start} to ${steps1[2].end} ms`);
   assert(a1.t >= steps1[2].end - 5 && a1.t < steps1[2].end + 250, `sound stopped at ${Math.round(a1.t)} ms, the word ends at ${steps1[2].end} ms`);
-  assert((await u.current()) === steps1[2].text, "the word changed by itself");
-  return `stepped to word 3 in silence; its sound played from ${steps1[2].start} ms and stopped ${Math.round(a1.t - steps1[2].end)} ms after its end; the word stayed`;
+  await sleep(700);
+  assert((await u.current()) === steps1[3].text && (await u.audio()).paused, "the next word did not wait for a press");
+  assert((await u.mainLabel()).startsWith("Hear this word"), `while the word waits the big button says "${await u.mainLabel()}"`);
+  // the speaker button plays a word and stays on it
+  await u.byLabel("Hear this word once");
+  await until(async () => !(await u.audio()).paused, "the speaker button's sound");
+  await until(async () => (await u.audio()).paused, "that sound to stop");
+  await sleep(300);
+  assert((await u.current()) === steps1[3].text, "the speaker button moved on to another word");
+  // the last word of the chosen ayahs: its sound, then a stop; the press after that goes back to the first word in silence
+  await openSettings(page);
+  await page.selectOption('[aria-label="Last ayah to practise"]', "1");
+  await closeSettings(page);
+  await u.main();
+  await until(async () => !(await u.audio()).paused, "the last word's sound");
+  await until(async () => (await u.audio()).paused, "the last word's sound to stop");
+  await sleep(300);
+  assert((await u.current()) === steps1[3].text, "after the last word of the range another word was shown");
+  await u.main();
+  await sleep(300);
+  assert((await u.current()) === steps1[0].text && (await u.audio()).paused, `the press after the end shows "${await u.current()}", sound paused: ${(await u.audio()).paused}`);
+  return `one press played word 3 (${steps1[2].start} ms to ${Math.round(a1.t - steps1[2].end)} ms after its end), then word 4 came and waited; the speaker button played word 4 and stayed; after the last word of the range the next press went back to word 1 in silence`;
 });
 
 await scenario("your-turn", async ({ page }) => {
