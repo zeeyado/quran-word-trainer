@@ -280,6 +280,18 @@ export class Player {
     }
   }
 
+  /**
+   * A tap on a word. While the recitation or Read first runs, it goes on from that word.
+   * Otherwise the word is shown and its sound is played once.
+   */
+  touch(index: number): void {
+    const t = this.timings;
+    if (!t || index < 0 || index >= t.steps.length) return;
+    const running = this.state.phase !== "idle" && this.opts.mode !== "step";
+    this.goTo(index);
+    if (!running) this.hear();
+  }
+
   // ------------------------------------------------------------------ listen
 
   private startListen(): void {

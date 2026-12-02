@@ -201,7 +201,7 @@ export default function App() {
   // in Read first and My pace the helpers come with the sound, so the learner reads the Arabic first
   const reveal = settings.mode === "listen" || state.heard;
 
-  const stage = ready ? (
+  const stage = (tap: boolean) => ready ? (
     <WordStage
       chapter={chapter.id}
       verses={verses}
@@ -213,6 +213,7 @@ export default function App() {
       tajweed={settings.tajweed}
       theme={resolvedTheme}
       badge={state.phase === "echo" ? "turn" : step.again ? "again" : null}
+      onWord={tap ? (verse, word) => player.touch(findStep(timings, verse, word)) : undefined}
     />
   ) : loadError ? (
     <Notice message={loadError} onRetry={retry} />
@@ -271,7 +272,7 @@ export default function App() {
         </header>
 
         <main className="main">
-          {!focus && stage}
+          {!focus && stage(true)}
           {state.error && <Notice message={state.error} />}
           {updateReady && <Notice kind="note" message="A new version of the app is ready." onRetry={applyUpdate} actionLabel="Reload" />}
           {reciter.id !== place.reciter && (
@@ -294,7 +295,7 @@ export default function App() {
 
       {focus && (
         <div className="focus" onClick={() => setControlsVisible((v) => !v)}>
-          <div className="focus__stage">{stage}</div>
+          <div className="focus__stage">{stage(false)}</div>
           {!controlsVisible && <p className="focus__hint">Tap for the controls</p>}
           {controlsVisible && (
             <div className="focus__controls" onClick={(e) => e.stopPropagation()}>

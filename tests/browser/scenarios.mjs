@@ -372,6 +372,47 @@ await scenario("my-pace", async ({ page }) => {
   return `one press played word 3 (${steps1[2].start} ms to ${Math.round(a1.t - steps1[2].end)} ms after its end), then word 4 came and waited; the speaker button played word 4 and stayed; after the last word of the range the next press went back to word 1 in silence`;
 });
 
+await scenario("tap-a-word", async ({ page }) => {
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  const v2 = steps1.filter((s) => s.verse === 2);
+  assert(v2.length === 4 && v2.every((s, i) => s.first === i + 1 && s.last === i + 1), "ayah 2 of this recitation is no longer four steps of one word each; pick another ayah for this scenario");
+  const tap = (n) => page.click(`.stage .w[data-word="2:${n}"]`);
+  const played = async (what) => {
+    await until(async () => { const a = await u.audio(); return a && !a.paused; }, `${what}: the sound`);
+    const from = (await u.audio()).t;
+    await until(async () => (await u.audio()).paused, `${what}: the sound to stop`);
+    return { from, to: (await u.audio()).t };
+  };
+  // one word on screen: a tap on it plays it once
+  await page.selectOption('[aria-label="Go to ayah"]', "2");
+  await until(async () => (await u.ref()) === "1:2", "ayah 2");
+  await tap(1);
+  const one = await played("one word on screen");
+  assert(one.from >= v2[0].start - 5 && one.from < v2[0].end && one.to >= v2[0].end - 5 && one.to < v2[0].end + 250, `the tapped word played ${Math.round(one.from)} to ${Math.round(one.to)} ms; it is ${v2[0].start} to ${v2[0].end} ms`);
+  // the whole verse on screen, nothing running: a tap on another word shows it and plays it once
+  await openSettings(page); await page.click('dialog button:has-text("Whole verse")'); await closeSettings(page);
+  await tap(3);
+  const third = await played("a tap in the verse");
+  await sleep(300);
+  assert(third.from >= v2[2].start - 5 && third.from < v2[2].end && third.to >= v2[2].end - 5 && third.to < v2[2].end + 250, `word 3 played ${Math.round(third.from)} to ${Math.round(third.to)} ms; it is ${v2[2].start} to ${v2[2].end} ms`);
+  assert((await u.current()) === v2[2].text && (await u.mainLabel()) === "Play", `after the tapped word the page shows "${await u.current()}" and the big button says "${await u.mainLabel()}"`);
+  // while the recitation runs, a tap goes on from that word
+  await page.selectOption('[aria-label="Go to ayah"]', "2");
+  await u.main();
+  await until(async () => { const a = await u.audio(); return !a.paused && a.t > v2[0].start + 150 && a.t < v2[1].end; }, "the recitation in ayah 2");
+  await tap(4);
+  await until(async () => { const a = await u.audio(); return !a.paused && a.t >= v2[3].start - 5 && a.t < v2[3].end && (await u.current()) === v2[3].text; }, "the recitation to go on from the tapped word");
+  await u.main();
+  // the verse-end mark is not a word
+  const before = await u.current(), seeks = await page.evaluate(() => window.__seeks);
+  await page.click(".stage .w--end");
+  await sleep(300);
+  assert((await u.current()) === before && (await u.audio()).paused && (await page.evaluate(() => window.__seeks)) === seeks, "a tap on the verse-end mark did something");
+  return `a tap plays that word once and stays (word 3: ${v2[2].start} ms to ${Math.round(third.to - v2[2].end)} ms after its end); while the recitation runs it goes on from the tapped word; the verse-end mark does nothing`;
+});
+
 await scenario("your-turn", async ({ page }) => {
   await page.goto(URL_);
   const u = ui(page);

@@ -18,6 +18,8 @@ interface Props {
   theme: ResolvedTheme;
   /** "turn": the learner's turn to say the verse. "again": the reciter went back and is saying these words again. */
   badge: "turn" | "again" | null;
+  /** A tap on a word. Left out where a tap means something else (focus mode). */
+  onWord?: (verse: number, word: number) => void;
 }
 
 interface Token {
@@ -36,7 +38,7 @@ const NEIGHBOURS = 2;
 const DIGITS = "٠١٢٣٤٥٦٧٨٩";
 const endMarkText = (n: number) => "۝" + String(n).replace(/\d/g, (d) => DIGITS[Number(d)]);
 
-export function WordStage({ chapter, verses, step, view, showVerseRef, showTransliteration, showTranslation, tajweed, theme, badge }: Props) {
+export function WordStage({ chapter, verses, step, view, showVerseRef, showTransliteration, showTranslation, tajweed, theme, badge, onWord }: Props) {
   // every word and verse-end mark of the surah, in reading order
   const { tokens, firstOfVerse } = useMemo(() => {
     const tokens: Token[] = [];
@@ -84,19 +86,29 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
     e.clipboardData.setData("text/plain", parts.join(" "));
   };
 
+  // a tap on a word; a drag that selected text is not a tap, and the verse-end mark is not a word
+  const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onWord) return;
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-word]") : null;
+    const sel = window.getSelection();
+    if (!el || (sel && !sel.isCollapsed)) return;
+    const [verse, word] = (el.dataset.word ?? "").split(":").map(Number);
+    if (word > 0) onWord(verse, word);
+  };
+
   const words = verses[step.verse - 1]?.words.slice(step.first - 1, step.last) ?? [];
   const count = b - a + 1;
   const size = count === 1 ? "one" : count <= 3 ? "few" : "many";
 
   return (
-    <div className="stage" data-view={view} data-size={size}>
+    <div className={onWord ? "stage stage--tap" : "stage"} data-view={view} data-size={size}>
       <div className="stage__top">
         {showVerseRef && <span className="stage__ref">{chapter}:{step.verse}</span>}
         {badge === "turn" && <span className="badge badge--turn">Your turn: say it aloud</span>}
         {badge === "again" && <span className="badge">said again</span>}
       </div>
 
-      <div className="stage__arabic" dir="rtl" lang="ar" ref={scroller} onCopy={onCopy}>
+      <div className="stage__arabic" dir="rtl" lang="ar" ref={scroller} onCopy={onCopy} onClick={onClick}>
         {shown.map((t, i) => {
           const index = from + i;
           const current = index >= a && index <= b;
@@ -108,6 +120,7 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
               key={t.id}
               className={cls}
               data-text={t.text}
+              data-word={`${t.verse}:${t.pos}`}
               role="img"
               aria-label={t.text}
               style={ready ? { fontFamily: `"${qcfFontFamily(t.page, variant, theme)}"` } : undefined}
