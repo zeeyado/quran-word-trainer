@@ -20,6 +20,7 @@ import { ReciterSelector } from "./components/ReciterSelector";
 import { WordStage } from "./components/WordStage";
 import { Transport } from "./components/Transport";
 import { ModeSwitch } from "./components/ModeSwitch";
+import { ViewSwitch } from "./components/ViewSwitch";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { Notice } from "./components/Notice";
 import { Icon } from "./components/Icon";
@@ -248,7 +249,7 @@ export default function App() {
   const wordCount = ready ? verses[step.verse - 1]?.words.length ?? 0 : 0;
   const progress = ready ? (
     <span className="progress">
-      Ayah {step.verse} of {chapter.verses}, word {step.first}{step.last > step.first ? ` to ${step.last}` : ""} of {wordCount}
+      {step.last > step.first ? `Words ${step.first} to ${step.last}` : `Word ${step.first}`} of {wordCount}
       {settings.repeat !== 1 && state.phase !== "idle" ? `, round ${state.pass}${settings.repeat ? ` of ${settings.repeat}` : ""}` : ""}
       {state.buffering ? ", loading sound..." : ""}
     </span>
@@ -289,7 +290,10 @@ export default function App() {
             <ModeSwitch mode={settings.mode} onChange={(mode) => setSettings({ mode })} />
             {speed}
           </div>
-          {progress}
+          <div className="foot__row">
+            <ViewSwitch view={settings.view} onChange={(view) => setSettings({ view })} />
+            {progress}
+          </div>
         </footer>
       </div>
 

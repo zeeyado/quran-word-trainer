@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ThemePreference } from "../hooks/useTheme";
 import { HOLD, REPEATS } from "../hooks/useSettings";
-import type { Settings, View } from "../hooks/useSettings";
+import type { Settings } from "../hooks/useSettings";
 import type { Offline } from "../hooks/useOffline";
 import { AyahSelector } from "./AyahSelector";
 import { Icon } from "./Icon";
@@ -23,11 +23,6 @@ interface Props {
   audioBytes: number;
 }
 
-const VIEWS: { value: View; label: string }[] = [
-  { value: "word", label: "One word" },
-  { value: "context", label: "With neighbours" },
-  { value: "verse", label: "Whole verse" },
-];
 const THEMES: { value: ThemePreference; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "light", label: "Light" },
@@ -98,16 +93,6 @@ export function SettingsSheet({ open, onClose, settings, onChange, versesCount, 
 
         <section>
           <h3>What you see</h3>
-          <div className="field">
-            <span>Words shown</span>
-            <div className="segmented" role="group" aria-label="Words shown">
-              {VIEWS.map((v) => (
-                <button key={v.value} type="button" className={settings.view === v.value ? "active" : ""} aria-pressed={settings.view === v.value} onClick={() => onChange({ view: v.value })}>
-                  {v.label}
-                </button>
-              ))}
-            </div>
-          </div>
           {check("tajweed", "Tajweed colours")}
           {check("showVerseRef", "Surah and ayah number")}
           {check("showTransliteration", "Transliteration")}

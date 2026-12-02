@@ -98,6 +98,8 @@ async function until(fn, what, ms = 8000) {
 async function openSettings(page) { await page.click('.app [aria-label="Settings"]'); await page.waitForSelector("dialog.sheet[open]"); }
 async function closeSettings(page) { await page.click('[aria-label="Close settings"]'); await page.waitForSelector("dialog.sheet:not([open])", { state: "attached" }); }
 async function setMode(page, label) { await page.click(`.app .segmented button:has-text("${label}")`); }
+const VIEW = { verse: "The whole verse, the word marked", context: "The word with its neighbours", word: "One word at a time" };
+async function setView(page, view) { await page.click(`.app [aria-label="${VIEW[view]}"]`); }
 
 // ---------------------------------------------------------------- scenarios
 
@@ -213,9 +215,9 @@ await scenario("settings-kept", async ({ page }) => {
   await u.ready();
   await openSettings(page);
   await page.click('dialog .check:has-text("Transliteration") input');
-  await page.click('dialog button:has-text("Whole verse")');
   await page.selectOption('dialog select:near(:text("Play them"))', "3");
   await closeSettings(page);
+  await setView(page, "word");
   await page.fill(".app .speed input", "0.75");
   await setMode(page, "My pace");
   await page.reload();
@@ -226,7 +228,7 @@ await scenario("settings-kept", async ({ page }) => {
     mode: document.querySelector(".app .segmented .active")?.textContent,
     stored: JSON.parse(localStorage.getItem("qwt-settings")),
   }));
-  assert(got.view === "verse" && got.speed === "0.75" && got.mode === "My pace" && got.stored.showTransliteration === true && got.stored.repeat === 3, `after reload: ${JSON.stringify(got)}`);
+  assert(got.view === "word" && got.speed === "0.75" && got.mode === "My pace" && got.stored.showTransliteration === true && got.stored.repeat === 3, `after reload: ${JSON.stringify(got)}`);
   return "view, speed, way of practising, transliteration and repeat count all kept over a reload";
 });
 
@@ -386,13 +388,14 @@ await scenario("tap-a-word", async ({ page }) => {
     return { from, to: (await u.audio()).t };
   };
   // one word on screen: a tap on it plays it once
+  await setView(page, "word");
   await page.selectOption('[aria-label="Go to ayah"]', "2");
   await until(async () => (await u.ref()) === "1:2", "ayah 2");
   await tap(1);
   const one = await played("one word on screen");
   assert(one.from >= v2[0].start - 5 && one.from < v2[0].end && one.to >= v2[0].end - 5 && one.to < v2[0].end + 250, `the tapped word played ${Math.round(one.from)} to ${Math.round(one.to)} ms; it is ${v2[0].start} to ${v2[0].end} ms`);
   // the whole verse on screen, nothing running: a tap on another word shows it and plays it once
-  await openSettings(page); await page.click('dialog button:has-text("Whole verse")'); await closeSettings(page);
+  await setView(page, "verse");
   await tap(3);
   const third = await played("a tap in the verse");
   await sleep(300);
@@ -563,19 +566,22 @@ await scenario("views", async ({ page }) => {
   await page.goto(URL_);
   const u = ui(page);
   await u.ready();
+  const first = await page.evaluate(() => ({ view: document.querySelector(".stage")?.dataset.view, pressed: document.querySelector('.app [aria-label="Words shown"] [aria-pressed="true"]')?.getAttribute("aria-label") }));
+  assert(first.view === "verse" && first.pressed === VIEW.verse, `a first visit shows the "${first.view}" view, and the switch says "${first.pressed}"`);
   await page.selectOption('[aria-label="Go to ayah"]', "7");
   await u.byLabel("Next word"); await u.byLabel("Next word");
+  await setView(page, "word");
   const one = await u.shown();
-  await openSettings(page); await page.click('dialog button:has-text("With neighbours")'); await closeSettings(page);
+  await setView(page, "context");
   const ctx = await page.evaluate(() => ({ all: document.querySelectorAll(".stage .w").length, cur: document.querySelectorAll(".stage .w--current").length, order: [...document.querySelectorAll(".stage .w")].map((e) => Math.round(e.getBoundingClientRect().right)) }));
-  await openSettings(page); await page.click('dialog button:has-text("Whole verse")'); await closeSettings(page);
+  await setView(page, "verse");
   const verse = await page.evaluate(() => ({ all: document.querySelectorAll(".stage .w").length, cur: document.querySelectorAll(".stage .w--current").length }));
   const want = words1.verses[6].w.length + 1;
   assert(one === 1, `one-word view shows ${one}`);
   assert(ctx.all === 5 && ctx.cur === 1, `neighbours view shows ${ctx.all} with ${ctx.cur} current`);
   assert(ctx.order.every((x, i) => i === 0 || x < ctx.order[i - 1]), `neighbours are not laid out right to left: ${ctx.order.join(",")}`);
   assert(verse.all === want && verse.cur === 1, `verse view shows ${verse.all}, the verse has ${want - 1} words and an end mark`);
-  return `one word: 1 shown; with neighbours: 5 shown right to left, 1 marked; whole verse: ${verse.all} shown (${want - 1} words and the end mark), 1 marked`;
+  return `a first visit shows the whole verse; one word: 1 shown; with neighbours: 5 shown right to left, 1 marked; whole verse: ${verse.all} shown (${want - 1} words and the end mark), 1 marked`;
 });
 
 await scenario("several-words-step", async ({ page }) => {

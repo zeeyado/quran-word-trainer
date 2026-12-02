@@ -16,6 +16,20 @@ const PATHS = {
   ),
   expand: <path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
   close: <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
+  // what is on screen: a verse with one word marked, a word between two smaller ones, one word alone
+  viewVerse: (
+    <>
+      <path d="M3 4.5h7v3.5H3zM12 4.5h9v3.5h-9zM3 10.25h5v3.5H3zM18 10.25h3v3.5h-3zM7 16h14v3.5H7z" opacity="0.45" />
+      <rect x="9.5" y="9.5" width="7" height="5" rx="1" />
+    </>
+  ),
+  viewContext: (
+    <>
+      <path d="M1.5 9.75h4.5v4.5H1.5zM18 9.75h4.5v4.5H18z" opacity="0.45" />
+      <rect x="7.5" y="7" width="9" height="10" rx="1.5" />
+    </>
+  ),
+  viewWord: <rect x="5" y="7.5" width="14" height="9" rx="1.5" />,
 };
 
 export type IconName = keyof typeof PATHS;

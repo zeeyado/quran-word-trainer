@@ -25,7 +25,9 @@ export const REPEATS = [1, 2, 3, 5, 10, 0];
 const KEY = "qwt-settings";
 const DEFAULTS: Settings = {
   mode: "listen",
-  view: "word",
+  // In Listen a word is on screen only while it is said (about a second), so a slow reader needs to see
+  // the words before their turn: the whole verse is the view to start with.
+  view: "verse",
   speed: 1,
   holdSeconds: 2,
   yourTurn: false,
