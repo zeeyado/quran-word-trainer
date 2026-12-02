@@ -5,10 +5,12 @@
 // Writes: public/data/<version>/**     the compiled files (not in git)
 //         src/generated/data-index.json  what the app bundles: surah list, reciters, data version (not in git)
 //         data/REPORT.md               what the checks counted (in git, so a change shows up in a diff)
+// A file whose content would not change is left untouched, and so is a compiled folder that is already
+// complete: a page that is open in the dev server keeps its data and does not reload.
 // Exits with code 1 when a check fails.
 //
 // Usage: node scripts/data/compile.ts
-import { mkdir, readFile, writeFile, rm, readdir, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, readdir, rename, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { readChapter, coversAllWords } from "../../src/lib/timeline.ts";
@@ -38,6 +40,12 @@ type SourceTiming = [key: string, from: number, to: number, duration: number, se
 interface AudioFacts { bytes?: number; kbps?: number; hz?: number; mono?: boolean; tag?: string | null; encoder?: string | null; error?: string }
 
 const readJson = async <T>(p: string): Promise<T> => JSON.parse(await readFile(p, "utf8")) as T;
+/** Writes a file only when its content differs, so that an unchanged file keeps its time stamp. */
+const writeIfChanged = async (p: string, content: string): Promise<void> => {
+  if ((await readFile(p, "utf8").catch(() => null)) === content) return;
+  await mkdir(path.dirname(p), { recursive: true });
+  await writeFile(p, content);
+};
 const failures: string[] = [];
 const fail = (msg: string) => { failures.push(msg); };
 
@@ -271,7 +279,7 @@ for (const r of others) {
 }
 lines.push("");
 if (failures.length) { lines.push("## Failed checks", ""); for (const f of failures) lines.push(`- ${f}`); lines.push(""); }
-await writeFile(REPORT_FILE, lines.join("\n"));
+await writeIfChanged(REPORT_FILE, lines.join("\n"));
 
 if (failures.length) {
   console.error(`data compile: ${failures.length} check(s) failed`);
@@ -284,16 +292,28 @@ const hash = createHash("sha256");
 for (const p of [...files.keys()].sort()) { hash.update(p); hash.update("\0"); hash.update(files.get(p) ?? ""); hash.update("\0"); }
 const version = hash.digest("hex").slice(0, 12);
 
+// The folder is named after its content. One that is already there with every file at its size is
+// left alone. Otherwise the files are written next to it and moved into place in one step.
 const finalDir = path.join(OUT_ROOT, version);
-const tmpDir = path.join(OUT_ROOT, `.tmp-${process.pid}`);
-await rm(tmpDir, { recursive: true, force: true });
-for (const [p, content] of files) {
-  const full = path.join(tmpDir, p);
-  await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, content);
+const complete = async (): Promise<boolean> => {
+  try {
+    for (const [p, content] of files) if ((await stat(path.join(finalDir, p))).size !== Buffer.byteLength(content)) return false;
+    return true;
+  } catch { return false; }
+};
+if (!(await complete())) {
+  const tmpDir = path.join(OUT_ROOT, `.tmp-${process.pid}`);
+  await rm(tmpDir, { recursive: true, force: true });
+  for (const [p, content] of files) {
+    const full = path.join(tmpDir, p);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, content);
+  }
+  await rm(finalDir, { recursive: true, force: true });
+  await rename(tmpDir, finalDir);
 }
-for (const name of await readdir(OUT_ROOT)) if (name !== path.basename(tmpDir)) await rm(path.join(OUT_ROOT, name), { recursive: true, force: true });
-await rename(tmpDir, finalDir);
+// other versions and leftovers go last, when this version is in place
+for (const name of await readdir(OUT_ROOT)) if (name !== version) await rm(path.join(OUT_ROOT, name), { recursive: true, force: true });
 
 const index = {
   version,
@@ -305,8 +325,7 @@ const index = {
     inexact: r.inexact.map((u) => u.chapter),
   })),
 };
-await mkdir(path.dirname(INDEX_FILE), { recursive: true });
-await writeFile(INDEX_FILE, JSON.stringify(index) + "\n");
+await writeIfChanged(INDEX_FILE, JSON.stringify(index) + "\n");
 
 const bytes = [...files.values()].reduce((n, s) => n + Buffer.byteLength(s), 0);
 console.log(`data compile: version ${version}, ${files.size} files, ${(bytes / 1e6).toFixed(1)} MB; ` + reports.map((r) => `reciter ${r.cfg.id}: ${r.available.length} surahs`).join(", "));
