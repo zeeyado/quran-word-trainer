@@ -1,274 +1,334 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { RECITERS } from "./api/quran";
-import { useChapters } from "./hooks/useChapters";
-import { useWordData } from "./hooks/useWordData";
-import { useChapterAudio } from "./hooks/useChapterAudio";
-import { useAudioSync } from "./hooks/useAudioSync";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CHAPTERS, RECITERS, chapterInfo, reciterFor, reciterInfo, reciterLabel } from "./data/index";
+import { loadTimings, loadWords } from "./data/load";
+import type { Timings } from "./data/types";
+import { findStep } from "./lib/steps";
+import { usePlayer } from "./player/usePlayer";
+import type { PlayerOptions } from "./player/player";
+import { useLoadable } from "./hooks/useLoadable";
+import { SPEED, useSettings } from "./hooks/useSettings";
+import { useTheme } from "./hooks/useTheme";
+import { useKeys } from "./hooks/useKeys";
+import { useWakeLock } from "./hooks/useWakeLock";
+import { useOffline } from "./hooks/useOffline";
+import { applyUpdate, registerServiceWorker } from "./offline";
+import type { SurahFiles } from "./offline";
+import { qcfFontUrl } from "./utils/qcfFont";
 import { SurahSelector } from "./components/SurahSelector";
 import { AyahSelector } from "./components/AyahSelector";
 import { ReciterSelector } from "./components/ReciterSelector";
-import { WordDisplay } from "./components/WordDisplay";
-import { PlayerControls } from "./components/PlayerControls";
-import { SettingsPanel } from "./components/SettingsPanel";
-import { useTheme } from "./hooks/useTheme";
+import { WordStage } from "./components/WordStage";
+import { Transport } from "./components/Transport";
+import { ModeSwitch } from "./components/ModeSwitch";
+import { SettingsSheet } from "./components/SettingsSheet";
+import { Notice } from "./components/Notice";
+import { Icon } from "./components/Icon";
 
-const STORAGE_KEY = "qwt-state";
+const PLACE_KEY = "qwt-state";
 
-interface SavedState {
+/** What is being practised. Remembered between visits together with the word reached. */
+interface Place {
   chapter: number;
+  /** The reciter the learner chose. Another one is used for a surah this one does not have. */
   reciter: number;
-  wordIndex: number;
+  fromVerse: number;
+  /** null means to the end of the surah. */
+  toVerse: number | null;
 }
+interface Reached { verse: number; word: number; legacyIndex: number | null }
 
-function loadSavedState(): SavedState | null {
+function loadPlace(): { place: Place; reached: Reached } {
+  const place: Place = { chapter: 1, reciter: RECITERS[0].id, fromVerse: 1, toVerse: null };
+  const reached: Reached = { verse: 1, word: 1, legacyIndex: null };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+    const raw = localStorage.getItem(PLACE_KEY);
+    if (raw) {
+      const o = JSON.parse(raw) as Record<string, unknown>;
+      const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
+      const ch = int(o.chapter), rc = int(o.reciter);
+      if (ch !== null && chapterInfo(ch)) place.chapter = ch;
+      if (rc !== null && reciterInfo(rc)) place.reciter = rc;
+      const n = chapterInfo(place.chapter)?.verses ?? 1;
+      const v = int(o.verse), w = int(o.word), f = int(o.fromVerse), t = int(o.toVerse), old = int(o.wordIndex);
+      if (v !== null && v >= 1 && v <= n) { reached.verse = v; if (w !== null && w >= 1) reached.word = w; }
+      else if (old !== null && old >= 0) reached.legacyIndex = old; // before 2026-12 the place was kept as a list index
+      if (f !== null && f >= 1 && f <= n) place.fromVerse = f;
+      if (t !== null && t >= place.fromVerse && t < n) place.toVerse = t;
+    }
+  } catch { /* storage refused or unreadable: start at the beginning */ }
+  return { place, reached };
 }
 
-const saved = loadSavedState();
+const initial = loadPlace();
 
 export default function App() {
-  const [selectedChapter, setSelectedChapter] = useState<number>(saved?.chapter ?? 1);
-  const [selectedReciter, setSelectedReciter] = useState(saved?.reciter ?? RECITERS[0].id);
-  const [showVerseRef, setShowVerseRef] = useState(true);
-  const [showTransliteration, setShowTransliteration] = useState(false);
-  const [showTranslation, setShowTranslation] = useState(false);
-  const [stopAfterSelection, setStopAfterSelection] = useState(true);
-  const [immersiveMode, setImmersiveMode] = useState(false);
-  const [controlsVisible, setControlsVisible] = useState(false);
-  const [tajweedEnabled, setTajweedEnabled] = useState(() => {
-    try { return localStorage.getItem("qwt-tajweed") !== "false"; }
-    catch { return true; }
-  });
+  const [settings, setSettings] = useSettings();
   const { preference: themePreference, resolved: resolvedTheme, setTheme } = useTheme();
+  const [place, setPlace] = useState<Place>(initial.place);
+  const reached = useRef<Reached>(initial.reached);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [focusAt, setFocusAt] = useState<number | null>(null);
+  const [controlsVisible, setControlsVisible] = useState(false);
 
-  useEffect(() => {
-    try { localStorage.setItem("qwt-tajweed", String(tajweedEnabled)); } catch { /* ignore */ }
-  }, [tajweedEnabled]);
+  const chapter = chapterInfo(place.chapter) ?? CHAPTERS[0];
+  const reciter = reciterFor(place.reciter, chapter.id);
+  const toVerse = place.toVerse ?? chapter.verses;
 
-  const handlePlaybackEnd = useCallback(() => {
-    setImmersiveMode(false);
+  const words = useLoadable(`words/${chapter.id}`, (signal) => loadWords(chapter.id, signal));
+  const timing = useLoadable(`timings/${reciter.id}/${chapter.id}`, (signal) => loadTimings(reciter.id, chapter.id, signal));
+  const loadedTimings = timing.value.status === "ready" ? timing.value.data : null;
+  const verses = words.value.status === "ready" ? words.value.data : null;
+
+  // where to begin when timings arrive: the word that was reached (also after a change of reciter)
+  const startFor = useCallback((t: Timings): number => {
+    const r = reached.current;
+    if (r.legacyIndex !== null) {
+      const s = t.steps[Math.min(r.legacyIndex, t.steps.length - 1)];
+      reached.current = { verse: s.verse, word: s.first, legacyIndex: null };
+      return s.index;
+    }
+    return findStep(t, r.verse, r.word);
   }, []);
 
-  const savedWordIndex = saved?.wordIndex ?? 0;
+  const options = useMemo<PlayerOptions>(() => ({
+    mode: settings.mode,
+    speed: settings.speed,
+    holdMs: settings.holdSeconds * 1000,
+    yourTurn: settings.yourTurn,
+    repeat: settings.repeat,
+    fromVerse: place.fromVerse,
+    toVerse,
+  }), [settings.mode, settings.speed, settings.holdSeconds, settings.yourTurn, settings.repeat, place.fromVerse, toVerse]);
 
-  const { chapters, loading: chaptersLoading } = useChapters();
-  const { verses, loading: versesLoading } = useWordData(selectedChapter);
-  const { audioFile, loading: audioLoading } = useChapterAudio(
-    selectedReciter,
-    selectedChapter
-  );
+  const { player, state } = usePlayer(loadedTimings, startFor, options);
 
-  const {
-    syncedWords,
-    currentWord,
-    currentIndex,
-    isPlaying,
-    speed,
-    play,
-    pause,
-    nextWord,
-    prevWord,
-    seekToWord,
-    setSpeed,
-  } = useAudioSync(audioFile, verses, savedWordIndex, stopAfterSelection, handlePlaybackEnd);
+  // the player's timings are used for drawing only once it holds the ones just loaded
+  const timings = state.timings !== null && state.timings === loadedTimings ? loadedTimings : null;
+  const step = timings ? timings.steps[state.index] ?? null : null;
 
-  const currentChapter = chapters.find((ch) => ch.id === selectedChapter);
-  const versesCount = currentChapter?.verses_count ?? 0;
-  const currentAyah = currentWord
-    ? Number(currentWord.verseKey.split(":")[1])
-    : 1;
-
-  const handleAyahSelect = (ayah: number) => {
-    const targetKey = `${selectedChapter}:${ayah}`;
-    const idx = syncedWords.findIndex((sw) => sw.verseKey === targetKey);
-    if (idx >= 0) seekToWord(idx);
-  };
-
-  // Keep ref in sync for use in event listeners
-  const stateRef = useRef({ chapter: selectedChapter, reciter: selectedReciter, wordIndex: currentIndex });
   useEffect(() => {
-    stateRef.current = { chapter: selectedChapter, reciter: selectedReciter, wordIndex: currentIndex };
-  }, [selectedChapter, selectedReciter, currentIndex]);
+    if (step) reached.current = { verse: step.verse, word: step.first, legacyIndex: null };
+  }, [step]);
 
-  // Persist state to localStorage
+  // remember the place: when it changes, when the page is hidden, and when it closes
+  const placeRef = useRef(place);
+  const save = useCallback(() => {
+    try {
+      localStorage.setItem(PLACE_KEY, JSON.stringify({ ...placeRef.current, verse: reached.current.verse, word: reached.current.word }));
+    } catch { /* not remembered, still works */ }
+  }, []);
+  useEffect(() => { placeRef.current = place; save(); }, [place, save]);
   useEffect(() => {
-    const save = () => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
-    };
-
-    document.addEventListener("visibilitychange", save);
-    window.addEventListener("beforeunload", save);
+    const onHidden = () => { if (document.visibilityState === "hidden") save(); };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", save);
     return () => {
       save();
-      document.removeEventListener("visibilitychange", save);
-      window.removeEventListener("beforeunload", save);
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", save);
     };
+  }, [save]);
+
+  // the cache of the old version, which read from the Quran.com API, is no longer used
+  useEffect(() => {
+    try { indexedDB.deleteDatabase("quran-word-trainer"); } catch { /* nothing to clean */ }
   }, []);
 
-  const isLoading = chaptersLoading || versesLoading || audioLoading;
+  useWakeLock(state.phase !== "idle");
 
-  const enterImmersive = useCallback(() => {
-    setImmersiveMode(true);
+  // what "save this surah" keeps: the audio file and the fonts of the surah's pages, as now shown
+  const files = useMemo<SurahFiles | null>(() => {
+    if (!timings || !verses) return null;
+    const pages = [...new Set(verses.flatMap((v) => v.words.map((w) => w.page)))];
+    return {
+      reciter: timings.reciter,
+      chapter: timings.chapter,
+      audioUrl: timings.audioUrl,
+      audioBytes: timings.audioBytes,
+      fontUrls: pages.map((p) => qcfFontUrl(p, settings.tajweed ? "v4" : "v2", resolvedTheme)),
+    };
+  }, [timings, verses, settings.tajweed, resolvedTheme]);
+  const offline = useOffline(files);
+
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => { registerServiceWorker(() => setUpdateReady(true)); }, []);
+
+  const changeChapter = (id: number) => {
+    player.stop();
+    reached.current = { verse: 1, word: 1, legacyIndex: null };
+    setPlace((p) => ({ ...p, chapter: id, fromVerse: 1, toVerse: null }));
+  };
+  const changeReciter = (id: number) => {
+    player.stop();
+    setPlace((p) => ({ ...p, reciter: id }));
+  };
+  const changeFrom = (n: number) => setPlace((p) => ({ ...p, fromVerse: n, toVerse: p.toVerse !== null && p.toVerse < n ? n : p.toVerse }));
+  const changeTo = (n: number) => setPlace((p) => ({ ...p, toVerse: n >= chapter.verses ? null : n, fromVerse: Math.min(p.fromVerse, n) }));
+  const jumpToAyah = (n: number) => { if (timings) player.goTo(timings.verses[n - 1].firstStep); };
+
+  // Focus mode ends by itself when playback reaches the end. The phone's Back button leaves it too.
+  const focus = focusAt !== null && focusAt === state.finishedCount;
+  const enterFocus = () => {
+    setFocusAt(state.finishedCount);
     setControlsVisible(false);
+    history.pushState({ qwtFocus: true }, "");
+  };
+  const exitFocus = () => {
+    if ((history.state as { qwtFocus?: boolean } | null)?.qwtFocus) history.back();
+    else setFocusAt(null);
+  };
+  useEffect(() => {
+    const onPop = () => setFocusAt(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
+  useEffect(() => {
+    if (!focus && (history.state as { qwtFocus?: boolean } | null)?.qwtFocus) history.back();
+  }, [focus]);
 
-  const exitImmersive = useCallback(() => {
-    setImmersiveMode(false);
-  }, []);
+  useKeys({
+    toggle: () => player.toggle(),
+    next: () => player.next(),
+    prev: () => player.prev(),
+    hear: () => player.hear(),
+    focus: () => (focus ? exitFocus() : enterFocus()),
+    escape: () => { if (sheetOpen) setSheetOpen(false); else if (focus) exitFocus(); },
+  });
+
+  const loadError = words.value.status === "error" ? words.value.message : timing.value.status === "error" ? timing.value.message : null;
+  const retry = () => { words.retry(); timing.retry(); };
+  const ready = verses !== null && timings !== null && step !== null;
+  // in Read first and My pace the helpers come with the sound, so the learner reads the Arabic first
+  const reveal = settings.mode === "listen" || state.heard;
+
+  const stage = ready ? (
+    <WordStage
+      chapter={chapter.id}
+      verses={verses}
+      step={step}
+      view={settings.view}
+      showVerseRef={settings.showVerseRef}
+      showTransliteration={settings.showTransliteration && reveal}
+      showTranslation={settings.showTranslation && reveal}
+      tajweed={settings.tajweed}
+      theme={resolvedTheme}
+      badge={state.phase === "echo" ? "turn" : step.again ? "again" : null}
+    />
+  ) : loadError ? (
+    <Notice message={loadError} onRetry={retry} />
+  ) : (
+    <p className="stage__status">Loading...</p>
+  );
+
+  const transport = (
+    <Transport
+      mode={settings.mode}
+      phase={state.phase}
+      canPrev={state.index > 0}
+      canNext={timings !== null && state.index < timings.steps.length - 1}
+      disabled={!ready}
+      onPrev={() => player.prev()}
+      onNext={() => player.next()}
+      onToggle={() => player.toggle()}
+      onHear={() => player.hear()}
+    />
+  );
+
+  const speed = (
+    <label className="speed">
+      <span>Speed</span>
+      <input type="range" min={SPEED.min} max={SPEED.max} step={SPEED.step} value={settings.speed} onChange={(e) => setSettings({ speed: Number(e.target.value) })} />
+      <output>{settings.speed}x</output>
+    </label>
+  );
+
+  const wordCount = ready ? verses[step.verse - 1]?.words.length ?? 0 : 0;
+  const progress = ready ? (
+    <span className="progress">
+      Ayah {step.verse} of {chapter.verses}, word {step.first}{step.last > step.first ? ` to ${step.last}` : ""} of {wordCount}
+      {settings.repeat !== 1 && state.phase !== "idle" ? `, round ${state.pass}${settings.repeat ? ` of ${settings.repeat}` : ""}` : ""}
+      {state.buffering ? ", loading sound..." : ""}
+    </span>
+  ) : (
+    <span className="progress">&nbsp;</span>
+  );
 
   return (
     <>
-      <div className="app">
-        <header className="app__header">
-          <h1 className="app__title">Quran Word Trainer</h1>
-          <div className="app__selectors">
-            <SurahSelector
-              chapters={chapters}
-              selectedChapter={selectedChapter}
-              onSelect={setSelectedChapter}
-            />
-            {versesCount > 0 && (
-              <AyahSelector
-                versesCount={versesCount}
-                currentAyah={currentAyah}
-                onSelect={handleAyahSelect}
-              />
-            )}
-            <ReciterSelector
-              reciters={RECITERS}
-              selectedId={selectedReciter}
-              onSelect={setSelectedReciter}
-            />
+      <div className="app" inert={focus || undefined}>
+        <header className="bar">
+          <h1 className="bar__title">Quran Word Trainer</h1>
+          <div className="bar__row">
+            <SurahSelector chapters={CHAPTERS} selected={chapter.id} onSelect={changeChapter} />
+            <AyahSelector versesCount={chapter.verses} value={step?.verse ?? 1} onSelect={jumpToAyah} label="Go to ayah" disabled={!ready} />
+            <ReciterSelector reciters={RECITERS} selectedId={reciter.id} chapter={chapter.id} onSelect={changeReciter} />
+            <button type="button" className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="Settings" title="Settings">
+              <Icon name="settings" />
+            </button>
           </div>
         </header>
 
-        <main className="app__main">
-          {isLoading ? (
-            <div className="app__loading">Loading...</div>
-          ) : (
-            <WordDisplay
-              currentWord={currentWord}
-              showVerseRef={showVerseRef}
-              showTransliteration={showTransliteration}
-              showTranslation={showTranslation}
-              tajweedEnabled={tajweedEnabled}
-              resolvedTheme={resolvedTheme}
-            />
+        <main className="main">
+          {!focus && stage}
+          {state.error && <Notice message={state.error} />}
+          {updateReady && <Notice kind="note" message="A new version of the app is ready." onRetry={applyUpdate} actionLabel="Reload" />}
+          {reciter.id !== place.reciter && (
+            <Notice kind="note" message={`${reciterLabel(reciterInfo(place.reciter) ?? reciter)} has no timings for this surah. Playing ${reciterLabel(reciter)}.`} />
+          )}
+          {timings && !timings.exact && (
+            <Notice kind="note" message="This recording cannot be started exactly in the middle. From the start of the surah the words are in step; after a jump they can be early or late." />
           )}
         </main>
 
-        <footer className="app__footer">
-          <PlayerControls
-            isPlaying={isPlaying}
-            speed={speed}
-            currentIndex={currentIndex}
-            totalWords={syncedWords.length}
-            onPlay={play}
-            onPause={pause}
-            onPrev={prevWord}
-            onNext={nextWord}
-            onSpeedChange={setSpeed}
-            onEnterImmersive={enterImmersive}
-          />
-
-          <SettingsPanel
-            showVerseRef={showVerseRef}
-            showTransliteration={showTransliteration}
-            showTranslation={showTranslation}
-            stopAfterSelection={stopAfterSelection}
-            tajweedEnabled={tajweedEnabled}
-            themePreference={themePreference}
-            onToggleVerseRef={() => setShowVerseRef((v) => !v)}
-            onToggleTransliteration={() => setShowTransliteration((v) => !v)}
-            onToggleTranslation={() => setShowTranslation((v) => !v)}
-            onToggleStopAfter={() => setStopAfterSelection((v) => !v)}
-            onToggleTajweed={() => setTajweedEnabled((v) => !v)}
-            onThemeChange={setTheme}
-          />
+        <footer className="foot">
+          {transport}
+          <div className="foot__row">
+            <ModeSwitch mode={settings.mode} onChange={(mode) => setSettings({ mode })} />
+            {speed}
+          </div>
+          <div className="foot__row">
+            {progress}
+            <button type="button" className="icon-btn" onClick={enterFocus} disabled={!ready} aria-label="Focus mode" title="Focus mode (F)">
+              <Icon name="expand" />
+            </button>
+          </div>
         </footer>
       </div>
 
-      {immersiveMode && (
-        <div
-          className="immersive"
-          onClick={() => setControlsVisible((v) => !v)}
-        >
-          <div className="immersive__word">
-            <WordDisplay
-              currentWord={currentWord}
-              showVerseRef={showVerseRef}
-              showTransliteration={showTransliteration}
-              showTranslation={showTranslation}
-              tajweedEnabled={tajweedEnabled}
-              resolvedTheme={resolvedTheme}
-            />
-          </div>
-
+      {focus && (
+        <div className="focus" onClick={() => setControlsVisible((v) => !v)}>
+          <div className="focus__stage">{stage}</div>
+          {!controlsVisible && <p className="focus__hint">Tap for the controls</p>}
           {controlsVisible && (
-            <div
-              className="immersive__controls"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="immersive__transport">
-                <button onClick={prevWord} disabled={currentIndex <= 0}>
-                  &#x23EE;
-                </button>
-                <button
-                  onClick={isPlaying ? pause : play}
-                  className="immersive__play"
-                >
-                  {isPlaying ? "\u23F8" : "\u25B6"}
-                </button>
-                <button onClick={nextWord} disabled={currentIndex >= syncedWords.length - 1}>
-                  &#x23ED;
+            <div className="focus__controls" onClick={(e) => e.stopPropagation()}>
+              {transport}
+              <div className="foot__row">
+                {speed}
+                <button type="button" className="icon-btn" onClick={exitFocus} aria-label="Leave focus mode" title="Leave focus mode (Escape)">
+                  <Icon name="close" />
                 </button>
               </div>
-
-              <div className="immersive__speed">
-                <input
-                  type="range"
-                  min={0.25}
-                  max={2}
-                  step={0.25}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                />
-                <span className="immersive__speed-label">{speed}x</span>
-              </div>
-
-              <div className="immersive__bottom">
-                <span className="immersive__progress">
-                  {syncedWords.length > 0 ? `${currentIndex + 1} / ${syncedWords.length}` : "\u2014"}
-                </span>
-                <button onClick={exitImmersive} className="immersive__toggle" title="Exit focus mode">
-                  &#x26F6;
-                </button>
-              </div>
-
-              <SettingsPanel
-                showVerseRef={showVerseRef}
-                showTransliteration={showTransliteration}
-                showTranslation={showTranslation}
-                stopAfterSelection={stopAfterSelection}
-                tajweedEnabled={tajweedEnabled}
-                themePreference={themePreference}
-                onToggleVerseRef={() => setShowVerseRef((v) => !v)}
-                onToggleTransliteration={() => setShowTransliteration((v) => !v)}
-                onToggleTranslation={() => setShowTranslation((v) => !v)}
-                onToggleStopAfter={() => setStopAfterSelection((v) => !v)}
-                onToggleTajweed={() => setTajweedEnabled((v) => !v)}
-                onThemeChange={setTheme}
-              />
+              {progress}
             </div>
           )}
         </div>
       )}
+
+      <SettingsSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        settings={settings}
+        onChange={setSettings}
+        versesCount={chapter.verses}
+        fromVerse={place.fromVerse}
+        toVerse={toVerse}
+        onFromVerse={changeFrom}
+        onToVerse={changeTo}
+        theme={themePreference}
+        onTheme={setTheme}
+        offline={offline}
+        audioBytes={timings?.audioBytes ?? 0}
+      />
     </>
   );
 }

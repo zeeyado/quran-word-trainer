@@ -1,16 +1,14 @@
 interface Props {
   versesCount: number;
-  currentAyah: number;
+  value: number;
   onSelect: (ayah: number) => void;
+  label: string;
+  disabled?: boolean;
 }
 
-export function AyahSelector({ versesCount, currentAyah, onSelect }: Props) {
+export function AyahSelector({ versesCount, value, onSelect, label, disabled }: Props) {
   return (
-    <select
-      value={currentAyah}
-      onChange={(e) => onSelect(Number(e.target.value))}
-      className="ayah-selector"
-    >
+    <select value={value} onChange={(e) => onSelect(Number(e.target.value))} className="ayah-selector" aria-label={label} disabled={disabled}>
       {Array.from({ length: versesCount }, (_, i) => i + 1).map((n) => (
         <option key={n} value={n}>
           Ayah {n}

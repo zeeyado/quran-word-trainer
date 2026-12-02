@@ -1,24 +1,17 @@
-import type { Chapter } from "../api/types";
+import type { ChapterInfo } from "../data/types";
 
 interface Props {
-  chapters: Chapter[];
-  selectedChapter: number | null;
-  onSelect: (chapterNumber: number) => void;
+  chapters: readonly ChapterInfo[];
+  selected: number;
+  onSelect: (chapter: number) => void;
 }
 
-export function SurahSelector({ chapters, selectedChapter, onSelect }: Props) {
+export function SurahSelector({ chapters, selected, onSelect }: Props) {
   return (
-    <select
-      value={selectedChapter ?? ""}
-      onChange={(e) => onSelect(Number(e.target.value))}
-      className="surah-selector"
-    >
-      <option value="" disabled>
-        Select Surah
-      </option>
+    <select value={selected} onChange={(e) => onSelect(Number(e.target.value))} className="surah-selector" aria-label="Surah">
       {chapters.map((ch) => (
         <option key={ch.id} value={ch.id}>
-          {ch.id}. {ch.name_simple} — {ch.name_arabic} ({ch.verses_count} ayat)
+          {ch.id}. {ch.name} · {ch.arabic} ({ch.verses} ayat)
         </option>
       ))}
     </select>
