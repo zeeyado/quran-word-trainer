@@ -19,7 +19,7 @@ import { AyahSelector } from "./components/AyahSelector";
 import { ReciterSelector } from "./components/ReciterSelector";
 import { WordStage } from "./components/WordStage";
 import { Transport } from "./components/Transport";
-import { ModeSwitch } from "./components/ModeSwitch";
+import { ModeHint, ModeSwitch } from "./components/ModeSwitch";
 import { ViewSwitch } from "./components/ViewSwitch";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { Notice } from "./components/Notice";
@@ -229,6 +229,7 @@ export default function App() {
       canPrev={state.index > 0}
       canNext={timings !== null && state.index < timings.steps.length - 1}
       disabled={!ready}
+      wait={state.phase === "waiting" ? { id: state.waits, ms: settings.holdSeconds * 1000 } : null}
       inFocus={inFocus}
       onPrev={() => player.prev()}
       onNext={() => player.next()}
@@ -286,9 +287,10 @@ export default function App() {
 
         <footer className="foot">
           {transport(false)}
-          <div className="foot__row">
+          <div className="foot__row foot__row--way">
             <ModeSwitch mode={settings.mode} onChange={(mode) => setSettings({ mode })} />
             {speed}
+            <ModeHint mode={settings.mode} />
           </div>
           <div className="foot__row">
             <ViewSwitch view={settings.view} onChange={(view) => setSettings({ view })} />

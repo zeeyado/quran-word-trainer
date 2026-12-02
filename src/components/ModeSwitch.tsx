@@ -1,9 +1,9 @@
 import type { Mode } from "../player/player";
 
 const MODES: { value: Mode; label: string; hint: string }[] = [
-  { value: "listen", label: "Listen", hint: "The recitation runs and the words follow it" },
-  { value: "readFirst", label: "Read first", hint: "Each word waits in silence, then you hear it" },
-  { value: "step", label: "My pace", hint: "Each word waits for you: press play to hear it and move on" },
+  { value: "listen", label: "Listen", hint: "Follow the recitation. Tap a word to hear it." },
+  { value: "readFirst", label: "Read first", hint: "Read each word in the silence, then hear it." },
+  { value: "step", label: "My pace", hint: "Each word waits for you. Press play to hear it and move on." },
 ];
 
 export function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
@@ -16,4 +16,9 @@ export function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode)
       ))}
     </div>
   );
+}
+
+/** One line that says what the chosen way does. A phone shows no tooltips, so it is on the page. */
+export function ModeHint({ mode }: { mode: Mode }) {
+  return <p className="hint hint--mode">{MODES.find((m) => m.value === mode)?.hint}</p>;
 }

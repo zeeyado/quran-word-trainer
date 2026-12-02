@@ -316,10 +316,14 @@ await scenario("read-first", async ({ page }) => {
   assert(a0 && a0.paused, "sound was playing during the wait");
   assert((await u.current()) === steps1[0].text, "first word not shown during the wait");
   assert(translitDuringWait === null, `transliteration was shown before the sound: "${translitDuringWait}"`);
+  // the wait shows as a ring that fills around the big button in the time of the wait
+  const ring = await page.evaluate(() => { const c = document.querySelector(".app .round--main .ring circle"); return c ? { name: getComputedStyle(c).animationName, time: getComputedStyle(c).animationDuration } : null; });
+  assert(ring && ring.name === "ring-fill" && ring.time === "1s", `the ring during the wait: ${JSON.stringify(ring)}`);
   // then the sound of that word, with the transliteration
   await until(async () => !(await u.audio()).paused, "the word's sound");
   const translitWithSound = await page.evaluate(() => document.querySelector(".stage__transliteration")?.textContent ?? null);
   assert(translitWithSound, "transliteration did not appear with the sound");
+  assert(!(await page.$(".app .round--main .ring")), "the ring stayed while the sound played");
   // then word 2 in silence, the sound resting at the end of word 1
   await until(async () => (await u.current()) === steps1[1].text, "second word");
   const a1 = await u.audio();
@@ -328,7 +332,7 @@ await scenario("read-first", async ({ page }) => {
   await until(async () => (await u.current()) === steps1[2].text, "third word", 10000);
   await u.main();
   assert((await u.mainLabel()).startsWith("Start"), "pause did not stop read-first");
-  return `word shown in silence for 1 s with no transliteration, then its sound with "${translitWithSound}", sound stopped ${Math.round(a1.t - steps1[0].end)} ms after the word's end, went on to words 2 and 3`;
+  return `word shown in silence for 1 s with no transliteration and a ring filling in 1 s, then its sound with "${translitWithSound}", sound stopped ${Math.round(a1.t - steps1[0].end)} ms after the word's end, went on to words 2 and 3`;
 });
 
 await scenario("my-pace", async ({ page }) => {
@@ -546,6 +550,18 @@ await scenario("names-for-controls", async ({ page }) => {
   assert(out.nameless.length === 0, `no name: ${out.nameless.join(" ; ")}`);
   return `${out.total} buttons, lists and sliders, each with a name`;
 });
+
+await scenario("says-what-it-does", async ({ page }) => {
+  // a phone shows no tooltips, so the chosen way is explained by a line on the page
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  const line = () => page.evaluate(() => { const e = document.querySelector(".app .hint--mode"); return e && e.getBoundingClientRect().height > 0 ? e.textContent : null; });
+  const seen = {};
+  for (const m of ["Read first", "My pace", "Listen"]) { await setMode(page, m); seen[m] = await line(); }
+  assert(seen["Listen"]?.includes("Tap a word") && seen["Read first"]?.includes("silence") && seen["My pace"]?.includes("waits for you"), JSON.stringify(seen));
+  return `the line under the switch: Listen "${seen["Listen"]}"; Read first "${seen["Read first"]}"; My pace "${seen["My pace"]}"`;
+}, { viewport: { width: 390, height: 844 } });
 
 await scenario("font-failure-heals", async ({ page }) => {
   let block = true;

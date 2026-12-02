@@ -45,6 +45,8 @@ export interface PlayerState {
   error: string | null;
   /** Goes up by one each time the range has been played to its end. */
   finishedCount: number;
+  /** Goes up by one each time a silent wait of Read first begins. */
+  waits: number;
 }
 
 type Run =
@@ -58,7 +60,7 @@ const DEFAULTS: PlayerOptions = { mode: "listen", speed: 1, holdMs: 2000, yourTu
 
 export class Player {
   private listeners = new Set<() => void>();
-  private state: PlayerState = { timings: null, index: 0, phase: "idle", pass: 1, heard: false, buffering: false, error: null, finishedCount: 0 };
+  private state: PlayerState = { timings: null, index: 0, phase: "idle", pass: 1, heard: false, buffering: false, error: null, finishedCount: 0, waits: 0 };
   private timings: Timings | null = null;
   private opts: PlayerOptions = DEFAULTS;
   private audio: HTMLAudioElement | null = null;
@@ -408,7 +410,7 @@ export class Player {
   private beginWait(i: number): void {
     this.setIndex(i);
     this.run = { kind: "wait", step: i };
-    this.patch({ phase: "waiting", buffering: false });
+    this.patch({ phase: "waiting", buffering: false, waits: this.state.waits + 1 });
     this.timer = window.setTimeout(() => {
       if (this.run.kind === "wait" && this.run.step === i) this.playSlice(i, true);
     }, this.opts.holdMs);

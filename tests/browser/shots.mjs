@@ -46,6 +46,7 @@ await shot("desktop-neighbours", desktop, "dark", async (p) => { await view(p, "
 await shot("desktop-several-words", desktop, "dark", async (p) => { await view(p, "word"); await p.selectOption(".surah-selector", "35"); await p.waitForFunction(() => document.querySelector(".stage__ref")?.textContent === "35:1"); for (let i = 0; i < 12; i++) await p.click('[aria-label="Next word"]'); });
 // the three ways
 await shot("phone-read-first", phone, "light", async (p) => { await settings(p, async () => { await p.click('dialog .check:has-text("Transliteration") input'); await p.click('dialog .check:has-text("Meaning") input'); }); await p.click('.app .segmented button:has-text("Read first")'); await p.click(".app .round--main"); await p.waitForSelector(".stage__transliteration", { timeout: 15000 }); });
+await shot("phone-read-first-wait", phone, "dark", async (p) => { await settings(p, () => p.fill('dialog .field:has-text("Wait before the sound") input', "4")); await p.click('.app .segmented button:has-text("Read first")'); await p.click(".app .round--main"); await p.waitForSelector(".round--main .ring"); await sleep(1300); });
 await shot("phone-my-pace", phone, "dark", async (p) => { await p.click('.app .segmented button:has-text("My pace")'); await goAyah(p, 2); });
 await shot("phone-your-turn", phone, "dark", async (p) => { await settings(p, () => p.click('dialog .check:has-text("Your turn") input')); await p.click(".app .round--main"); await p.waitForSelector(".badge--turn", { timeout: 20000 }); });
 // the rest
