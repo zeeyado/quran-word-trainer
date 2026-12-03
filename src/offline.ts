@@ -40,6 +40,64 @@ export function applyUpdate(): void {
   waiting.postMessage("skipWaiting");
 }
 
+const MOVED_KEY = "qwt-moved-on";
+
+/**
+ * The host no longer has the data files of this version of the app: a newer version has been deployed, and
+ * this page was opened from what the device kept. Fetches the newer version and reloads into it.
+ * Resolves true when the page is about to reload, false when there is nothing newer (the fault is then
+ * something else and is shown). Tried once per tab and data version, so a broken deploy cannot make the
+ * page reload for ever.
+ */
+export function moveToNewVersion(): Promise<boolean> {
+  // several files can be found missing at once: they all wait for the one move
+  moving ??= move();
+  return moving;
+}
+let moving: Promise<boolean> | null = null;
+
+async function move(): Promise<boolean> {
+  try {
+    if (sessionStorage.getItem(MOVED_KEY) === DATA_VERSION) return false;
+    sessionStorage.setItem(MOVED_KEY, DATA_VERSION);
+  } catch {
+    return false; // nowhere to note that it was tried
+  }
+  const reload = () => { location.reload(); return true; };
+  if (!offlineSupported || !import.meta.env.PROD) return reload();
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
+    // no service worker in charge: the browser's own reload asks the host for the page again
+    if (!reg || !navigator.serviceWorker.controller) return reload();
+    const take = (worker: ServiceWorker) => {
+      navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+      worker.postMessage("skipWaiting");
+      return true;
+    };
+    if (reg.waiting) return take(reg.waiting);
+    // ask the host for a newer service worker; once it has fetched the new app, switch to it
+    return await new Promise<boolean>((resolve) => {
+      const watch = (worker: ServiceWorker | null) => {
+        if (!worker) return;
+        const look = () => {
+          if (worker.state === "installed") resolve(take(worker));
+          else if (worker.state === "redundant") resolve(false);
+        };
+        worker.addEventListener("statechange", look);
+        look();
+      };
+      reg.addEventListener("updatefound", () => watch(reg.installing));
+      watch(reg.installing);
+      reg.update().then(() => {
+        if (reg.waiting) resolve(take(reg.waiting));
+        else if (!reg.installing) resolve(false); // the host has nothing newer
+      }, () => resolve(false));
+    });
+  } catch {
+    return false;
+  }
+}
+
 export interface SurahFiles {
   reciter: number;
   chapter: number;

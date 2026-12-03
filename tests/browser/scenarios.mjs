@@ -284,6 +284,29 @@ await scenario("load-failure-and-retry", async ({ page }) => {
   return `failure shown as "${msg}", no old words left on screen; after "Try again" surah 2 opens at ${ref} (${w})`;
 });
 
+await scenario("data-gone", async ({ page }) => {
+  // A data file that the host does not have (404, not a failed connection) means a newer app has been
+  // deployed and this one was opened from what the device kept. The page then loads again to get the newer
+  // one, once. When the file is still missing after that, the page says so and stays as it is.
+  await page.route("**/data/**/words/2.json", (route) => route.fulfill({ status: 404, body: "not found" }));
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  let loads = 0;
+  page.on("load", () => { loads++; });
+  await page.selectOption(".surah-selector", "2");
+  await until(() => loads >= 1, "the page to load again");
+  await page.waitForSelector(".stage .w--current, .notice--problem");
+  // the page may have come back to the surah it had before; asking for surah 2 again must not reload it
+  if (await page.$(".stage .w--current")) await page.selectOption(".surah-selector", "2");
+  await page.waitForSelector(".notice--problem");
+  await sleep(2500);
+  const msg = await page.evaluate(() => document.querySelector(".notice--problem span")?.textContent ?? "");
+  assert(loads === 1, `the page loaded again ${loads} times`);
+  assert(msg.includes("404"), `the page says "${msg}"`);
+  return `a data file the host does not have: the page loaded again once, then said "${msg}" and stayed`;
+});
+
 await scenario("audio-failure", async ({ page }) => {
   await page.route("**/*.mp3", (route) => route.abort());
   await page.goto(URL_);

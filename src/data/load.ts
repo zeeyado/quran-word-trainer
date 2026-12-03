@@ -1,4 +1,5 @@
 import { DATA_VERSION } from "./index";
+import { moveToNewVersion } from "../offline";
 import type { Step, Timings, Verse, VerseSpan } from "./types";
 
 const base = `${import.meta.env.BASE_URL}data/${DATA_VERSION}`;
@@ -16,6 +17,9 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
     if (signal.aborted) throw e;
     throw new Error("The data could not be loaded. Check the connection.");
   }
+  // Not found: the host has dropped this data version, so a newer app has been deployed and this one was
+  // opened from what the device kept. The page moves on to the newer one; until it reloads, this stays "loading".
+  if (res.status === 404 && (await moveToNewVersion())) return new Promise<T>(() => { /* never: the page reloads */ });
   if (!res.ok) throw new Error(`The data could not be loaded (${res.status}).`);
   return (await res.json()) as T;
 }
