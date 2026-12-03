@@ -225,20 +225,40 @@ select {
   font-weight: 600;
 }
 
+/* The box of the Arabic words.
+   The page fonts draw marks far outside a line: they ask for a letter area up to 2.58 times the font size,
+   and their ink reaches 1.6 above the baseline and 1.0 below it. So, in every view:
+   - nothing scrolls unless the words do not fit (only the "scroll" layout can scroll at all);
+   - what sticks out of a line counts as ink, not as something to scroll to (contain: layout on the lines);
+   - the padding is room for that ink, so that the edge of a box cuts no mark. Measured over the 88,186
+     word and end-mark glyphs of the 604 pages, in both drawings: at a line-height of 1.8 the ink leaves a
+     word's box by 0.42 of the font size at most; at 2.1 with the marked word enlarged by 1.12, by 0.43. */
 .stage__arabic {
   font-family: var(--font-arabic);
   color: var(--color-arabic);
   font-palette: --Dark;
   line-height: 1.8;
   max-width: 100%;
-  max-height: 100%;
   min-height: 0;
-  overflow-y: auto;
-  padding: 0.2rem 0.5rem;
+  padding: 0.45em 0.5rem;
 }
 
 [data-theme="light"] .stage__arabic {
   font-palette: --Light;
+}
+
+.stage__lines {
+  contain: layout;
+}
+
+/* lines in a box that scrolls when they do not fit: a whole verse, or a step of many words */
+.stage__arabic[data-layout="scroll"] {
+  width: 100%;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
 }
 
 .w {
@@ -258,46 +278,46 @@ select {
 .nb {
   white-space: nowrap;
 }
-.stage[data-view="context"] .nb {
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
-}
 
 /* a word can be tapped to hear it */
 .stage--tap .w:not(.w--end) {
   cursor: pointer;
 }
 
-/* one word, or the few words whose times are not known apart */
-.stage[data-view="word"] .stage__arabic { font-size: clamp(2.2rem, 24cqmin, 6rem); }
-.stage[data-view="word"][data-size="few"] .stage__arabic { font-size: clamp(1.8rem, 15cqmin, 4rem); }
+/* one word, or the few words whose times are not known apart. --fit is set by the page when a word is
+   wider than the stage: the font is made smaller by just that much. */
+.stage[data-view="word"] .stage__arabic { font-size: calc(clamp(2.2rem, 24cqmin, 6rem) * var(--fit, 1)); }
+.stage[data-view="word"][data-size="few"] .stage__arabic { font-size: calc(clamp(1.8rem, 15cqmin, 4rem) * var(--fit, 1)); }
 .stage[data-view="word"][data-size="many"] .stage__arabic { font-size: clamp(1.4rem, 8cqmin, 2.4rem); }
 
 /* the word with its neighbours: one line, the word itself large */
-.stage[data-view="context"] .stage__arabic {
+.stage[data-view="context"] .stage__arabic { font-size: calc(clamp(1rem, 6cqw, 2.2rem) * var(--fit, 1)); }
+.stage[data-view="context"] .stage__lines {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.25em;
   white-space: nowrap;
-  overflow: hidden;
-  font-size: clamp(1rem, 6cqw, 2.2rem);
+}
+.stage[data-view="context"] .nb {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
 }
 .stage[data-view="context"] .w--current { font-size: 2.3em; }
 .stage[data-view="context"][data-size="few"] .w--current { font-size: 1.6em; }
 .stage[data-view="context"][data-size="many"] .w--current { font-size: 1em; }
-.stage[data-view="context"][data-size="many"] .stage__arabic { display: block; white-space: normal; overflow-y: auto; }
-
-/* the whole verse: the word is lit and enlarged in place, the rest is dimmed */
-.stage[data-view="verse"] .stage__arabic { font-size: clamp(1.4rem, 7.5cqmin, 2.6rem); line-height: 2.1; padding: 0.2rem 0.8em; }
-.stage[data-view="verse"] .w { padding: 0 0.3em; }
-.stage[data-view="verse"] .w--current { background: var(--color-mark); transform: scale(1.12); }
-.stage[data-view="verse"][data-size="many"] .w--current { transform: none; }
+.stage[data-view="context"][data-size="many"] .stage__lines { display: block; white-space: normal; }
 
 @container (max-width: 520px) {
   .stage[data-view="context"] .w--far { display: none; }
 }
+
+/* the whole verse: the word is lit and enlarged in place, the rest is dimmed */
+.stage[data-view="verse"] .stage__arabic { font-size: clamp(1.4rem, 7.5cqmin, 2.6rem); line-height: 2.1; padding-left: 0.8em; padding-right: 0.8em; }
+.stage[data-view="verse"] .w { padding: 0 0.3em; }
+.stage[data-view="verse"] .w--current { background: var(--color-mark); transform: scale(1.12); }
+.stage[data-view="verse"][data-size="many"] .w--current { transform: none; }
 
 .stage__transliteration {
   font-size: 1.2rem;
@@ -605,8 +625,8 @@ select {
   padding: 1rem;
 }
 
-.focus .stage[data-view="word"] .stage__arabic { font-size: clamp(2.6rem, 34cqmin, 9rem); }
-.focus .stage[data-view="word"][data-size="few"] .stage__arabic { font-size: clamp(2rem, 20cqmin, 6rem); }
+.focus .stage[data-view="word"] .stage__arabic { font-size: calc(clamp(2.6rem, 34cqmin, 9rem) * var(--fit, 1)); }
+.focus .stage[data-view="word"][data-size="few"] .stage__arabic { font-size: calc(clamp(2rem, 20cqmin, 6rem) * var(--fit, 1)); }
 .focus .stage[data-view="word"][data-size="many"] .stage__arabic { font-size: clamp(1.5rem, 10cqmin, 3rem); }
 
 .focus__hint {

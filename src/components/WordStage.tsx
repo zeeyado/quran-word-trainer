@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Step, Verse } from "../data/types";
 import type { View } from "../hooks/useSettings";
 import { useQcfFonts } from "../hooks/useQcfFonts";
 import { qcfFontFamily } from "../utils/qcfFont";
+import { sideInk } from "../utils/ink";
 import type { FontVariant, ResolvedTheme } from "../utils/qcfFont";
 
 interface Props {
@@ -34,6 +35,13 @@ interface Token {
   text: string;
 }
 
+/**
+ * How the words are laid out.
+ * "plain": the word alone or with its neighbours, as large as fits. Nothing scrolls and nothing is cut.
+ * "scroll": lines in a box that scrolls when they do not fit (a whole verse, or a step of many words).
+ */
+type Layout = "plain" | "scroll";
+
 /** Neighbours shown on each side in the "context" view. */
 const NEIGHBOURS = 2;
 const DIGITS = "٠١٢٣٤٥٦٧٨٩";
@@ -55,6 +63,10 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
 
   const base = firstOfVerse[step.verse - 1] ?? 0;
   const a = base + step.first - 1, b = base + step.last - 1; // tokens of the words being said
+  const count = b - a + 1;
+  const size = count === 1 ? "one" : count <= 3 ? "few" : "many";
+  const layout: Layout = view === "verse" || size === "many" ? "scroll" : "plain";
+
   let from = a, to = b;
   if (view === "context") { from = Math.max(0, a - NEIGHBOURS); to = Math.min(tokens.length - 1, b + NEIGHBOURS); }
   if (view === "verse") { from = base; to = (firstOfVerse[step.verse] ?? tokens.length) - 1; }
@@ -64,15 +76,79 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
   const pages = [...new Set(shown.map((t) => t.page))].sort((x, y) => x - y);
   const fontReady = useQcfFonts(pages, variant, theme, step.index);
 
-  // keep the word being said in the middle of a long verse
-  const scroller = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  /** Where the last placing scrolled the box to, and for which verse and view. */
+  const placed = useRef<{ key: string; target: number } | null>(null);
+
+  // Puts the words where they belong once they are laid out. Runs after every render and when the stage
+  // changes size.
+  const place = useEffectEvent(() => {
+    const boxEl = box.current, line = lines.current;
+    if (!boxEl || !line) return;
+    // leftovers of the other layout
+    if (line.style.transform) line.style.transform = "";
+    if (layout !== "scroll" && (boxEl.scrollTop || boxEl.scrollLeft)) { boxEl.scrollTop = 0; boxEl.scrollLeft = 0; }
+    boxEl.style.removeProperty("--fit");
+
+    if (layout === "plain") {
+      // Words shown without their verse are placed by their ink, which may reach beyond a word's box (see
+      // utils/ink): they are set smaller when the ink is wider than the stage, by just as much as it takes
+      // (the widest word of the Quran is 6.1 times the font size), and moved so that the ink stands in the
+      // middle of the stage.
+      const stage = boxEl.parentElement;
+      if (stage) {
+        const cs = getComputedStyle(boxEl);
+        const room = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const inkOf = () => {
+          let lo = Infinity, hi = -Infinity;
+          for (const el of line.querySelectorAll<HTMLElement>(".w")) {
+            const r = el.getBoundingClientRect(), es = getComputedStyle(el);
+            if (r.width === 0) continue; // a neighbour that a narrow stage does not show
+            const size = parseFloat(es.fontSize);
+            // before its page font has come, a word is plain text: its box stands for its ink
+            const ink = el.classList.contains("w--plain") ? null : sideInk(el.style.fontFamily, el.textContent ?? "");
+            lo = Math.min(lo, ink ? r.left + parseFloat(es.paddingLeft) - ink.left * size : r.left);
+            hi = Math.max(hi, ink ? r.right - parseFloat(es.paddingRight) + ink.right * size : r.right);
+          }
+          return { lo, hi };
+        };
+        let ink = inkOf();
+        if (room > 0 && ink.hi - ink.lo > room) {
+          boxEl.style.setProperty("--fit", String(Math.floor((room / (ink.hi - ink.lo)) * 1000) / 1000));
+          ink = inkOf();
+        }
+        const sr = stage.getBoundingClientRect();
+        const off = sr.left + stage.clientLeft + stage.clientWidth / 2 - (ink.lo + ink.hi) / 2;
+        if (Number.isFinite(off) && Math.abs(off) >= 0.5) line.style.transform = `translateX(${off}px)`;
+      }
+      placed.current = null;
+      return;
+    }
+
+    // "scroll": keep the word being said in the middle of a verse that is longer than the box
+    const key = `${chapter}:${step.verse}:${view}`;
+    const el = line.querySelector<HTMLElement>(".w--current");
+    let top = 0;
+    if (el && boxEl.scrollHeight > boxEl.clientHeight) {
+      const br = boxEl.getBoundingClientRect(), er = el.getBoundingClientRect();
+      const middle = br.top + boxEl.clientTop + boxEl.clientHeight / 2;
+      top = Math.max(0, Math.min(boxEl.scrollHeight - boxEl.clientHeight, boxEl.scrollTop + (er.top + er.bottom) / 2 - middle));
+      // the same place as last time is left alone: a reader who scrolled ahead is not pulled back
+      const before = placed.current;
+      if (!(before?.key === key && Math.abs(top - before.target) < 1)) boxEl.scrollTop = top;
+    }
+    placed.current = { key, target: top };
+  });
+
+  useLayoutEffect(() => { place(); });
   useEffect(() => {
-    const box = scroller.current;
-    const el = box?.querySelector<HTMLElement>(".w--current");
-    if (!box || !el || box.scrollHeight <= box.clientHeight) return;
-    const boxTop = box.getBoundingClientRect().top, elTop = el.getBoundingClientRect().top;
-    box.scrollTop += elTop - boxTop - (box.clientHeight - el.offsetHeight) / 2;
-  }, [step.index, view]);
+    const stage = box.current?.parentElement;
+    if (!stage || typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(() => place());
+    watcher.observe(stage);
+    return () => watcher.disconnect();
+  }, []);
 
   // a copy gives real Arabic text, not the glyph codes of the page font
   const onCopy = (e: React.ClipboardEvent<HTMLDivElement>) => {
@@ -118,17 +194,15 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
     );
   });
   // a verse-end mark stays on the line of the last word: the two are never broken apart
-  const line: ReactNode[] = [];
+  const content: ReactNode[] = [];
   for (let i = 0; i < shown.length; i++) {
     if (shown[i].pos !== 0 && shown[i + 1]?.pos === 0) {
-      line.push(<span key={`${shown[i].id}+`} className="nb">{cells[i]}{cells[i + 1]}</span>);
+      content.push(<span key={`${shown[i].id}+`} className="nb">{cells[i]}{cells[i + 1]}</span>);
       i++;
-    } else line.push(cells[i]);
+    } else content.push(cells[i]);
   }
 
   const words = verses[step.verse - 1]?.words.slice(step.first - 1, step.last) ?? [];
-  const count = b - a + 1;
-  const size = count === 1 ? "one" : count <= 3 ? "few" : "many";
 
   return (
     <div className={onWord ? "stage stage--tap" : "stage"} data-view={view} data-size={size}>
@@ -138,8 +212,10 @@ export function WordStage({ chapter, verses, step, view, showVerseRef, showTrans
         {badge === "again" && <span className="badge">said again</span>}
       </div>
 
-      <div className="stage__arabic" dir="rtl" lang="ar" ref={scroller} onCopy={onCopy} onClick={onClick}>
-        {line}
+      <div className="stage__arabic" data-layout={layout} ref={box} onCopy={onCopy} onClick={onClick}>
+        <div className="stage__lines" dir="rtl" lang="ar" ref={lines}>
+          {content}
+        </div>
       </div>
 
       {showTransliteration && <div className="stage__transliteration">{words.map((w) => w.translit).filter(Boolean).join(" ")}</div>}

@@ -41,6 +41,9 @@ await shot("sideways-verse", sideways, "dark", async (p) => { await goAyah(p, 7)
 await shot("phone-word", phone, "dark", async (p) => { await view(p, "word"); await goAyah(p, 5); });
 await shot("desktop-word", desktop, "light", async (p) => { await view(p, "word"); await goAyah(p, 2); });
 await shot("sideways-word", sideways, "dark", async (p) => { await view(p, "word"); await goAyah(p, 5); });
+// a word whose ink leaves its box (a long tail), and the widest word of the Quran
+await shot("phone-word-tail", phone, "light", async (p) => { await view(p, "word"); await p.click('[aria-label="Next word"]'); await p.click('[aria-label="Next word"]'); });
+await shot("phone-word-widest", phone, "dark", async (p) => { await view(p, "word"); await p.selectOption(".surah-selector", "5"); await p.waitForFunction(() => document.querySelector(".stage__ref")?.textContent === "5:1"); await goAyah(p, 82); for (let i = 0; i < 25; i++) await p.click('[aria-label="Next word"]'); });
 await shot("phone-neighbours", phone, "light", async (p) => { await view(p, "context"); await goAyah(p, 7); await p.click('[aria-label="Next word"]'); await p.click('[aria-label="Next word"]'); });
 await shot("desktop-neighbours", desktop, "dark", async (p) => { await view(p, "context"); await goAyah(p, 7); await p.click('[aria-label="Next word"]'); await p.click('[aria-label="Next word"]'); });
 await shot("desktop-several-words", desktop, "dark", async (p) => { await view(p, "word"); await p.selectOption(".surah-selector", "35"); await p.waitForFunction(() => document.querySelector(".stage__ref")?.textContent === "35:1"); for (let i = 0; i < 12; i++) await p.click('[aria-label="Next word"]'); });

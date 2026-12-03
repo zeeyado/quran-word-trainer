@@ -9,6 +9,7 @@
 // Page fonts and the other audio files come from their own hosts and need the network.
 import { chromium, webkit, firefox } from "playwright-core";
 import { readdir, readFile } from "node:fs/promises";
+import { inflateSync } from "node:zlib";
 import { serve } from "./serve.mjs";
 
 const engineName = process.argv[2] ?? "chromium";
@@ -31,9 +32,12 @@ timings1.verses.forEach(([, , list], v) => {
 });
 const expectedAt = (ms) => { let f = steps1[0]; for (const s of steps1) if (s.start <= ms) f = s; return f; };
 
+// Chromium and Firefox are started with scroll bars that take room on the page, as a Mac draws them when a
+// mouse is connected. The driver hides them otherwise, and a box that scrolls by mistake goes unseen.
+// (WebKit as the driver starts it has no such switch; there the scenarios look at what can scroll.)
 const browser = engineName === "webkit" ? await webkit.launch()
-  : engineName === "firefox" ? await firefox.launch({ channel: "moz-firefox" })
-  : await chromium.launch({ args: ["--autoplay-policy=document-user-activation-required"] });
+  : engineName === "firefox" ? await firefox.launch({ channel: "moz-firefox", firefoxUserPrefs: { "ui.useOverlayScrollbars": 0 } })
+  : await chromium.launch({ args: ["--autoplay-policy=document-user-activation-required"], ignoreDefaultArgs: ["--hide-scrollbars"] });
 
 const results = [];
 async function scenario(name, fn, opts = {}) {
@@ -100,6 +104,73 @@ async function closeSettings(page) { await page.click('[aria-label="Close settin
 async function setMode(page, label) { await page.click(`.app .segmented button:has-text("${label}")`); }
 const VIEW = { verse: "The whole verse, the word marked", context: "The word with its neighbours", word: "One word at a time" };
 async function setView(page, view) { await page.click(`.app [aria-label="${VIEW[view]}"]`); }
+// go to a word by its place: steps on until the word at that position of the ayah is the marked one
+async function goWord(page, surah, ayah, pos) {
+  const u = ui(page);
+  if ((await u.ref()).split(":")[0] !== String(surah)) { await page.selectOption(".surah-selector", String(surah)); await until(async () => (await u.ref()) === `${surah}:1`, `surah ${surah}`); }
+  await page.selectOption('[aria-label="Go to ayah"]', String(ayah));
+  await until(async () => (await u.ref()) === `${surah}:${ayah}`, `ayah ${surah}:${ayah}`);
+  for (let i = 0; i < 300; i++) {
+    const marked = await page.evaluate(() => [...document.querySelectorAll(".stage .w--current")].map((e) => e.dataset.word));
+    if (marked.includes(`${ayah}:${pos}`)) return;
+    await page.click('.app [aria-label="Next word"]');
+  }
+  throw new Error(`word ${pos} of ${surah}:${ayah} was not reached`);
+}
+// Reads a picture the driver took (PNG, 8 bits a channel, with or without alpha, not interlaced).
+function readPng(buf) {
+  let at = 8, width = 0, height = 0, depth = 0, kind = 0, interlace = 0;
+  const parts = [];
+  while (at < buf.length) {
+    const len = buf.readUInt32BE(at), type = buf.toString("ascii", at + 4, at + 8), data = buf.subarray(at + 8, at + 8 + len);
+    if (type === "IHDR") { width = data.readUInt32BE(0); height = data.readUInt32BE(4); depth = data[8]; kind = data[9]; interlace = data[12]; }
+    else if (type === "IDAT") parts.push(data);
+    else if (type === "IEND") break;
+    at += 12 + len;
+  }
+  if (depth !== 8 || (kind !== 2 && kind !== 6) || interlace !== 0) throw new Error(`a picture of a kind this reader does not know: depth ${depth}, colour type ${kind}, interlace ${interlace}`);
+  const n = kind === 6 ? 4 : 3, row = width * n, raw = inflateSync(Buffer.concat(parts)), px = Buffer.alloc(height * row);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (row + 1)], line = raw.subarray(y * (row + 1) + 1, (y + 1) * (row + 1));
+    const cur = px.subarray(y * row, (y + 1) * row), up = y ? px.subarray((y - 1) * row, y * row) : null;
+    for (let i = 0; i < row; i++) {
+      const a = i >= n ? cur[i - n] : 0, b = up ? up[i] : 0, c = up && i >= n ? up[i - n] : 0;
+      let v = line[i];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      cur[i] = v & 255;
+    }
+  }
+  return { width, height, n, px };
+}
+// Where the ink of the Arabic words is on screen, from left to right, read off a picture of the page: the
+// columns in which a pixel differs from the page colour by more than an eighth of what the strongest ink
+// does (the grey of a letter that is not pronounced differs by a third).
+// The line above the words (the verse number) is hidden for the picture.
+async function inkOnScreen(page) {
+  const at = await page.evaluate(() => {
+    const top = document.querySelector(".stage__top");
+    if (top) top.style.visibility = "hidden";
+    const st = document.querySelector(".stage").getBoundingClientRect(), e = document.querySelector(".stage .w--current"), r = e.getBoundingClientRect();
+    return { y: st.top, height: st.height, stageLeft: st.left, stageRight: st.right, boxLeft: r.left, boxRight: r.right, size: parseFloat(getComputedStyle(e).fontSize), wide: innerWidth };
+  });
+  const y0 = Math.ceil(at.y), h = Math.floor(at.y + at.height) - y0;
+  const pic = readPng(await page.screenshot({ clip: { x: 0, y: y0, width: at.wide, height: h } }));
+  await page.evaluate(() => { const top = document.querySelector(".stage__top"); if (top) top.style.visibility = ""; });
+  const k = pic.width / at.wide; // pixels of the picture per CSS pixel
+  const far = (x, y) => { let d = 0; for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(pic.px[(y * pic.width + x) * pic.n + c] - pic.px[c])); return d; };
+  const most = new Array(pic.width).fill(0);
+  let strongest = 0;
+  for (let y = 0; y < pic.height; y++) for (let x = 0; x < pic.width; x++) { const d = far(x, y); if (d > most[x]) most[x] = d; if (d > strongest) strongest = d; }
+  let first = 0, last = pic.width - 1;
+  while (first < last && most[first] <= strongest / 8) first++;
+  while (last > first && most[last] <= strongest / 8) last--;
+  if (strongest < 40) throw new Error("no ink was found in the picture of the stage");
+  return { left: first / k, right: (last + 1) / k, ...at };
+}
+const fontsIn = (page) => until(() => page.evaluate(() => !document.querySelector(".stage .w--plain")), "the page fonts", 20000);
 
 // ---------------------------------------------------------------- scenarios
 
@@ -643,6 +714,175 @@ await scenario("end-mark-with-last-word", async ({ page }) => {
   assert(wrapped > 0, "the verses never wrapped, so nothing was tried");
   return `ayahs 2 and 7 at ${checked} widths from 300 to 440 px (the verse wrapped at ${wrapped}): the end mark is always on the line of the last word`;
 }, { viewport: { width: 390, height: 844 } });
+
+await scenario("no-scroll-boxes", async ({ page }) => {
+  // The words sit in a box that scrolls when a verse is longer than the screen. When they fit, nothing may be
+  // scrollable and no scroll bar may take room (seen 2026-12-03: two bars around a single word).
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  const boxes = () => page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;left:-999px;width:100px;height:100px;overflow:scroll";
+    document.body.append(probe);
+    const bar = probe.offsetWidth - probe.clientWidth;
+    probe.remove();
+    const out = [];
+    for (const e of [document.querySelector(".main"), ...document.querySelectorAll(".main *")]) {
+      const cs = getComputedStyle(e);
+      const x = /auto|scroll/.test(cs.overflowX), y = /auto|scroll/.test(cs.overflowY);
+      if (!x && !y) continue;
+      out.push({ what: e.className.split(" ")[0], overX: x ? e.scrollWidth - e.clientWidth : 0, overY: y ? e.scrollHeight - e.clientHeight : 0,
+        barAcross: Math.round(e.offsetHeight - e.clientHeight - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)),
+        barDown: Math.round(e.offsetWidth - e.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth)) });
+    }
+    return { bar, out };
+  });
+  const lastOf915 = (await readData("words/9.json")).verses[14].w.length;
+  const bad = [];
+  let looked = 0, bar = 0;
+  for (const [vw, vh] of [[1100, 800], [390, 844]]) {
+    await page.setViewportSize({ width: vw, height: vh });
+    for (const [view, s, a, w] of [["word", 1, 1, 1], ["word", 9, 15, lastOf915], ["context", 1, 7, 3], ["verse", 1, 1, 1], ["verse", 1, 7, 3]]) {
+      await setView(page, view);
+      await goWord(page, s, a, w);
+      await fontsIn(page);
+      await sleep(400);
+      const got = await boxes();
+      bar = got.bar; looked++;
+      for (const b of got.out) if (b.overX > 0 || b.overY > 0 || b.barAcross > 0 || b.barDown > 0) bad.push(`${vw}x${vh} ${view} ${s}:${a} word ${w}: .${b.what} scrolls by ${b.overX}x${b.overY} px, bars take ${b.barDown}x${b.barAcross} px`);
+    }
+  }
+  assert(bad.length === 0, bad.join("; "));
+  // a verse that does not fit may scroll down, and only down
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setView(page, "verse");
+  await goWord(page, 2, 282, 1);
+  await fontsIn(page);
+  await sleep(400);
+  const long = (await boxes()).out;
+  const down = long.filter((b) => b.overY > 0), across = long.filter((b) => b.overX > 0 || b.barAcross > 0);
+  assert(down.length === 1 && down[0].what === "stage__arabic", `the long verse 2:282 should scroll in the box of the words: ${JSON.stringify(long)}`);
+  assert(across.length === 0, `a box scrolls sideways: ${JSON.stringify(across)}`);
+  return `scroll bars of this browser take ${bar} px; ${looked} places where the words fit (one word, with neighbours, whole verse; desktop and phone): nothing scrolls and no bar is drawn; the long verse 2:282 scrolls down only (${down[0].overY} px)`;
+});
+
+await scenario("word-alone-fits", async ({ page }) => {
+  // One word at a time on a phone. A word is placed by its ink: the widest words of the Quran (6 times the
+  // font size) are set smaller to fit, and a word whose ink leaves its box (the third word of 1:1 draws a
+  // tail 1.6 times the font size long under the next word) stands with its ink in the middle, uncut.
+  // Judged from pictures of the page, not from what the page says about itself.
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  await setView(page, "word");
+  await goWord(page, 1, 1, 1);
+  await fontsIn(page);
+  const seen = [];
+  let full = 0;
+  // the last figure: how wide the ink of the word is by the outlines in its font file, in font sizes
+  for (const [s, a, w, kind, whole] of [[5, 82, 26, "wide", 5.89], [2, 235, 17, "wide", 5.54], [1, 1, 3, "tail", 3.09], [59, 22, 12, "tail", 3.54]]) {
+    // the size a short word of the same verse gets (a note on the page can make the stage lower in one surah than in another)
+    await goWord(page, s, a, 1);
+    await fontsIn(page);
+    full = (await inkOnScreen(page)).size;
+    await goWord(page, s, a, w);
+    await fontsIn(page);
+    for (const focus of [false, true]) {
+      if (focus) { await page.keyboard.press("f"); await page.waitForSelector(".focus"); }
+      await sleep(200);
+      const got = await inkOnScreen(page);
+      const where = `${s}:${a} word ${w}${focus ? " in focus mode" : ""}`;
+      const mid = (got.left + got.right) / 2 - (got.stageLeft + got.stageRight) / 2, stage = got.stageRight - got.stageLeft, ink = got.right - got.left;
+      assert(got.left >= got.stageLeft - 0.5 && got.right <= got.stageRight + 0.5, `${where}: the ink is ${Math.round(ink)} px wide and reaches from ${Math.round(got.left)} to ${Math.round(got.right)}; the stage is ${Math.round(got.stageLeft)} to ${Math.round(got.stageRight)}`);
+      // all of the word is there: a box that cut it, or let it be scrolled, would show less ink than the word has
+      assert(Math.abs(ink / got.size - whole) <= 0.1, `${where}: ${(ink / got.size).toFixed(2)} font sizes of ink are seen, the word has ${whole}`);
+      // the app leaves the thin tip of a stroke out of its count (up to 0.05 of the font size), so the middle of what is seen can be that far off
+      assert(Math.abs(mid) <= 0.05 * got.size, `${where}: the middle of the ink is ${mid.toFixed(1)} px from the middle of the stage (font ${got.size.toFixed(0)} px)`);
+      if (kind === "wide") assert(ink >= 0.9 * stage, `${where} was made smaller than it had to be: ink ${Math.round(ink)} px in a stage of ${Math.round(stage)} px`);
+      if (kind === "tail" && !focus) assert(Math.abs(got.size - full) < 0.5, `${where} fits at full size (ink ${Math.round(ink)} px) but is set in ${got.size.toFixed(1)} px, not ${full.toFixed(1)}`);
+      seen.push(`${where}: ink ${Math.round(ink)} px at ${got.size.toFixed(0)} px font, ${Math.abs(mid).toFixed(1)} px off the middle`);
+      if (focus) { await page.keyboard.press("Escape"); await page.waitForSelector(".focus", { state: "detached" }); }
+    }
+  }
+  // Dust in the font must not move a word: at 17:69 word 14 a speck lies 4.8 font sizes to the right of the
+  // letters, at 11:110 word 14 a hair-thin dash 1.6 to the right. Followed, the box would stand 2.4 and 0.8
+  // font sizes off the middle; not followed, 0.03 and 0.01.
+  for (const [s, a, w] of [[17, 69, 14], [11, 110, 14]]) {
+    await goWord(page, s, a, 1);
+    await fontsIn(page);
+    full = (await inkOnScreen(page)).size;
+    await goWord(page, s, a, w);
+    await fontsIn(page);
+    await sleep(200);
+    const got = await inkOnScreen(page);
+    const off = (got.boxLeft + got.boxRight) / 2 - (got.stageLeft + got.stageRight) / 2;
+    assert(Math.abs(off) < 0.25 * got.size && Math.abs(got.size - full) < 0.5, `${s}:${a} word ${w}: the word stands ${off.toFixed(0)} px off the middle at ${got.size.toFixed(0)} px font, as if the dust in its glyph were ink`);
+    seen.push(`${s}:${a} word ${w} (dust in the glyph): ${Math.abs(off).toFixed(1)} px off the middle, full size`);
+  }
+  return `on a 390 px wide screen: ${seen.join("; ")}`;
+}, { viewport: { width: 390, height: 844 } });
+
+await scenario("ink-not-cut", async ({ page }) => {
+  // The page fonts draw marks far above and below the line. No box around the marked word may cut them off.
+  // Tried with the word whose ink reaches highest (10:77 word 6, 1.57 times the font size above the baseline),
+  // a high one that stands on the first line of its verse (54:5 word 2, 1.49), and a low one on the last
+  // line of its verse (50:27 word 9, 0.98 below). The ink is taken from the font's figures for the glyph.
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  const look = () => page.evaluate(() => {
+    const stage = document.querySelector(".stage");
+    const cut = [];
+    let beyond = 0;
+    for (const w of stage.querySelectorAll(".w--current")) {
+      const range = document.createRange();
+      range.selectNodeContents(w);
+      const area = range.getBoundingClientRect(); // the letter area as laid out, with any enlargement
+      const c = document.createElement("canvas").getContext("2d");
+      c.font = `100px ${getComputedStyle(w).fontFamily}`;
+      const m = c.measureText(w.textContent);
+      const k = area.height / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent);
+      const inkTop = area.top + (m.fontBoundingBoxAscent - m.actualBoundingBoxAscent) * k;
+      const inkBottom = area.top + (m.fontBoundingBoxAscent + m.actualBoundingBoxDescent) * k;
+      const own = w.getBoundingClientRect();
+      beyond = Math.max(beyond, own.top - inkTop, inkBottom - own.bottom);
+      for (let p = w.parentElement; p && p !== stage.parentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        const mask = (cs.maskImage && cs.maskImage !== "none") || (cs.webkitMaskImage && cs.webkitMaskImage !== "none");
+        if (cs.overflowY === "visible" && !mask) continue;
+        const r = p.getBoundingClientRect();
+        const top = mask ? r.top : r.top + p.clientTop, bottom = mask ? r.bottom : r.top + p.clientTop + p.clientHeight;
+        if (inkTop < top - 0.5) cut.push(`.${p.className.split(" ")[0]} cuts ${(top - inkTop).toFixed(1)} px off the top`);
+        if (inkBottom > bottom + 0.5) cut.push(`.${p.className.split(" ")[0]} cuts ${(inkBottom - bottom).toFixed(1)} px off the bottom`);
+      }
+    }
+    return { cut, beyond };
+  });
+  const bad = [];
+  let looked = 0, most = 0;
+  for (const [vw, vh] of [[1100, 800], [390, 844]]) {
+    await page.setViewportSize({ width: vw, height: vh });
+    for (const [s, a, w] of [[10, 77, 6], [54, 5, 2], [50, 27, 9]]) {
+      await setView(page, "word");
+      await goWord(page, s, a, w);
+      await fontsIn(page);
+      for (const view of ["word", "context", "verse", "focus"]) {
+        if (view === "focus") { await setView(page, "word"); await page.keyboard.press("f"); await page.waitForSelector(".focus"); }
+        else await setView(page, view);
+        await sleep(500); // the enlargement of the marked word has come to rest
+        const got = await look();
+        looked++;
+        most = Math.max(most, got.beyond);
+        for (const c of got.cut) bad.push(`${vw}x${vh} ${view} ${s}:${a} word ${w}: ${c}`);
+        if (view === "focus") { await page.keyboard.press("Escape"); await page.waitForSelector(".focus", { state: "detached" }); }
+      }
+    }
+  }
+  assert(most > 3, `the ink never left the word's own line (most ${most.toFixed(1)} px), so nothing was tried`);
+  assert(bad.length === 0, bad.join("; "));
+  return `two high reaching words and a low one, in three views and in focus mode, desktop and phone (${looked} looks): the ink goes up to ${Math.round(most)} px beyond the word's line and no box cuts it`;
+});
 
 await scenario("several-words-step", async ({ page }) => {
   // surah 35 verse 1, reciter 7: twelve words have no times of their own and are shown together
