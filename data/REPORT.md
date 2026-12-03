@@ -9,6 +9,8 @@ Source: https://api.quran.com/api/v4, snapshot of 2026-12-02.
 - Surahs: 114
 - Verses: 6236
 - Words: 77429
+- Glyph codes moved between two neighbouring words: 1
+  - 40:77: glyph U+FCCA taken from the end of word 4 to the front of word 5, which now have U+FCC9 and U+FCCA U+FCCB (data/corrections.json)
 
 ## Reciters offered
 

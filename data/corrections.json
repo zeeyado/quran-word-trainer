@@ -1,5 +1,5 @@
 {
-  "about": "Hand-made corrections to single verses of the timing source, each with the measurement behind it. Applied by scripts/data/compile.ts before anything else. move: 'span and entries' moves the verse's start, end and every entry by move_ms; 'entries' moves only the entries.",
+  "about": "Hand-made corrections to single verses of the source, each with the measurement behind it. Applied by scripts/data/compile.ts before anything else. corrections: timings. move: 'span and entries' moves the verse's start, end and every entry by move_ms; 'entries' moves only the entries. glyphs: a glyph code that the source gave to the wrong one of two neighbouring words. It is taken from the end of from_word and put at the front of to_word.",
   "corrections": [
     {
       "reciter": 7,
@@ -14,6 +14,15 @@
       "move": "entries",
       "move_ms": 50495,
       "why": "In the source this verse's span is 420800 to 446500 ms, and the audio has a verse join at 420.74 to 420.81 s and ends at 446.46 s (measured 2026-12-02), so the span is right. Its entries run from 370305 to 395920 ms, which is the audio of 60:12 and already has that verse's own entries. They start exactly where 60:11's entries end, as if 60:12 were absent, so they are the entries of an older cut of the file that lacked 60:12. Moved by 50495 ms (span start minus first entry) the last entry ends at 446415 ms, 85 ms before the span end."
+    }
+  ],
+  "glyphs": [
+    {
+      "verse": "40:77",
+      "from_word": 4,
+      "to_word": 5,
+      "glyph": "ﳊ",
+      "why": "In the source, word 4 of 40:77 (the name of Allah) has two glyph codes, U+FCC9 and U+FCCA, and word 5 (haqq, with a pause mark) has one, U+FCCB. The font files of page 475 say otherwise (read 2026-12-03, widths as shares of the font size). In the colour drawing U+FCC9 is 1.07 wide, U+FCCA is 1.91 wide, and U+FCCB has no width and ink 0.26 wide: the pause mark alone. In the drawing without colours U+FCC9 is 1.07 wide, U+FCCA has no width and ink 0.23 wide, and U+FCCB is 1.76 wide: there the mark comes before its word. In both, U+FCC9 is word 4 and the other two together are word 5. Shown one word at a time, word 4 drew two words in the colour drawing and word 5 only the mark. It is the only such place: of the 77,429 words no other is drawn by a mark alone in either drawing, and in the colour drawing every other word with two glyphs of some width is a quarter start, a prostration mark, or two words that the source counts as one (ba'da ma three times, il yasin)."
     }
   ]
 }

@@ -839,6 +839,27 @@ await scenario("word-alone-fits", async ({ page }) => {
   return `on a 390 px wide screen: ${seen.join("; ")}`;
 }, { viewport: { width: 390, height: 844 } });
 
+await scenario("glyphs-of-40-77", async ({ page }) => {
+  // In the source the fourth word of 40:77 carried the glyph of the fifth as well, and the fifth only its
+  // pause mark (set right in data/corrections.json). Shown alone, the ink of the fourth word is 1.05 times the
+  // font size wide and that of the fifth 1.75; with the fault they were 2.9 and 0.26.
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  await setView(page, "word");
+  const wide = {};
+  for (const w of [4, 5]) {
+    await goWord(page, 40, 77, w);
+    await fontsIn(page);
+    await sleep(200);
+    const got = await inkOnScreen(page);
+    wide[w] = (got.right - got.left) / got.size;
+  }
+  assert(wide[4] < 2, `word 4 of 40:77 is drawn ${wide[4].toFixed(2)} times the font size wide: it carries the next word too`);
+  assert(wide[5] > 1, `word 5 of 40:77 is drawn ${wide[5].toFixed(2)} times the font size wide: only its pause mark is there`);
+  return `40:77 shown one word at a time: word 4 is ${wide[4].toFixed(2)} times the font size wide and word 5 is ${wide[5].toFixed(2)} (with the fault in the source: 2.9 and 0.26)`;
+});
+
 await scenario("ink-not-cut", async ({ page }) => {
   // The page fonts draw marks far above and below the line. No box around the marked word may cut them off.
   // Tried with the word whose ink reaches highest (10:77 word 6, 1.57 times the font size above the baseline),

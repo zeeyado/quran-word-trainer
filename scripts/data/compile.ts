@@ -53,8 +53,14 @@ const manifest = await readJson<{ fetched: string; source: string; counts: { cha
 const chapters = await readJson<{ id: number; name_simple: string; name_arabic: string; verses_count: number }[]>(path.join(SOURCE, "chapters.json"));
 const audioFacts = await readJson<Record<string, Record<string, AudioFacts>>>(path.join(SOURCE, "audio-headers.json"));
 const config = await readJson<{ reciters: ReciterConfig[] }>("data/reciters.json");
-const corrections = (await readJson<{ corrections: { reciter: number; verse: string; move: "span and entries" | "entries"; move_ms: number; why: string }[] }>("data/corrections.json")).corrections;
+interface GlyphMove { verse: string; from_word: number; to_word: number; glyph: string; why: string }
+const correctionsFile = await readJson<{ corrections: { reciter: number; verse: string; move: "span and entries" | "entries"; move_ms: number; why: string }[]; glyphs?: GlyphMove[] }>("data/corrections.json");
+const corrections = correctionsFile.corrections;
 const correctionsUsed = new Set<number>();
+const glyphMoves = correctionsFile.glyphs ?? [];
+const glyphMovesUsed = new Set<number>();
+const glyphNotes: string[] = [];
+const hex = (text: string) => [...text].map((ch) => "U+" + (ch.codePointAt(0) ?? 0).toString(16).toUpperCase()).join(" ");
 
 const files = new Map<string, string>(); // compiled path -> content
 
@@ -76,6 +82,19 @@ let verseTotal = 0, wordTotal = 0;
       const end = v.words[v.words.length - 1];
       if (words.length === 0) fail(`${key}: no words`);
       if (words.length !== v.words.length - 1 || !end || end[0] !== "e") fail(`${key}: the verse-end mark is not exactly the last entry`);
+      // a glyph that the source gave to the wrong one of two neighbouring words (data/corrections.json)
+      glyphMoves.forEach((m, mi) => {
+        if (m.verse !== key) return;
+        const from = words[m.from_word - 1], to = words[m.to_word - 1];
+        if (!from || !to || m.to_word !== m.from_word + 1 || !m.glyph || !from[3].endsWith(m.glyph) || from[3] === m.glyph) {
+          fail(`data/corrections.json: the glyph move in ${key} does not fit the source (word ${m.from_word} has ${from ? hex(from[3]) : "nothing"})`);
+          return;
+        }
+        from[3] = from[3].slice(0, -m.glyph.length);
+        to[3] = m.glyph + to[3];
+        glyphMovesUsed.add(mi);
+        glyphNotes.push(`${key}: glyph ${hex(m.glyph)} taken from the end of word ${m.from_word} to the front of word ${m.to_word}, which now have ${hex(from[3])} and ${hex(to[3])} (data/corrections.json)`);
+      });
       for (const w of v.words) {
         const [, uthmani, , code, page] = w;
         if (!uthmani) fail(`${key}: a word has no text`);
@@ -107,6 +126,7 @@ let verseTotal = 0, wordTotal = 0;
   if (wordTotal !== manifest.counts.words) fail(`words: ${wordTotal}, snapshot manifest says ${manifest.counts.words}`);
   if (prevPage !== 604) fail(`last page is ${prevPage}, not 604`);
   if (pageChanges !== restarts) fail(`page changes ${pageChanges}, glyph code restarts ${restarts}`);
+  glyphMoves.forEach((m, mi) => { if (!glyphMovesUsed.has(mi)) fail(`data/corrections.json names a glyph move in ${m.verse}, which was not found`); });
 }
 
 // ---------------------------------------------------------------- timings
@@ -251,7 +271,10 @@ const ranges = (xs: number[]): string => {
 const lines: string[] = [];
 lines.push("# Data report", "", "Written by `scripts/data/compile.ts`. Do not edit by hand.", "");
 lines.push(`Source: ${manifest.source}, snapshot of ${manifest.fetched.slice(0, 10)}.`, "");
-lines.push("## Text", "", `- Surahs: ${chapters.length}`, `- Verses: ${verseTotal}`, `- Words: ${wordTotal}`, "");
+lines.push("## Text", "", `- Surahs: ${chapters.length}`, `- Verses: ${verseTotal}`, `- Words: ${wordTotal}`);
+lines.push(`- Glyph codes moved between two neighbouring words: ${glyphNotes.length === 0 ? "none" : glyphNotes.length}`);
+for (const n of glyphNotes) lines.push(`  - ${n}`);
+lines.push("");
 lines.push("## Reciters offered", "");
 lines.push("| Id | Name in the app | Name in the source | Surahs usable | Steps | Steps with several words | Largest such step | Words with no time of their own | Words never shown alone | Entries set aside | Unusable entries | Overlaps cut |");
 lines.push("|---|---|---|---|---|---|---|---|---|---|---|---|");
