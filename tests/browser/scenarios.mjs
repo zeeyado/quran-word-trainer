@@ -171,6 +171,22 @@ async function inkOnScreen(page) {
   return { left: first / k, right: (last + 1) / k, ...at };
 }
 const fontsIn = (page) => until(() => page.evaluate(() => !document.querySelector(".stage .w--plain")), "the page fonts", 20000);
+// watches the words for a while, once per frame the browser draws: where each word is (its middle, measured
+// from the middle of the stage), and how far the Arabic box is scrolled
+const watch = (page, ms) => page.evaluate((ms) => new Promise((done) => {
+  const frames = [], t0 = performance.now();
+  const tick = () => {
+    const s = document.querySelector(".stage").getBoundingClientRect();
+    const words = {};
+    for (const e of document.querySelectorAll(".stage .w")) {
+      const r = e.getBoundingClientRect();
+      words[e.dataset.word] = { x: (r.left + r.right) / 2 - (s.left + s.right) / 2, y: (r.top + r.bottom) / 2 - s.top, marked: e.classList.contains("w--current") };
+    }
+    frames.push({ t: performance.now() - t0, words, scroll: document.querySelector(".stage__arabic").scrollTop });
+    if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(frames);
+  };
+  requestAnimationFrame(tick);
+}), ms);
 
 // ---------------------------------------------------------------- scenarios
 
@@ -680,10 +696,10 @@ await scenario("views", async ({ page }) => {
   const verse = await page.evaluate(() => ({ all: document.querySelectorAll(".stage .w").length, cur: document.querySelectorAll(".stage .w--current").length }));
   const want = words1.verses[6].w.length + 1;
   assert(one === 1, `one-word view shows ${one}`);
-  assert(ctx.all === 5 && ctx.cur === 1, `neighbours view shows ${ctx.all} with ${ctx.cur} current`);
+  assert(ctx.all > 3 && ctx.cur === 1, `neighbours view shows ${ctx.all} with ${ctx.cur} current`);
   assert(ctx.order.every((x, i) => i === 0 || x < ctx.order[i - 1]), `neighbours are not laid out right to left: ${ctx.order.join(",")}`);
   assert(verse.all === want && verse.cur === 1, `verse view shows ${verse.all}, the verse has ${want - 1} words and an end mark`);
-  return `a first visit shows the whole verse; one word: 1 shown; with neighbours: 5 shown right to left, 1 marked; whole verse: ${verse.all} shown (${want - 1} words and the end mark), 1 marked`;
+  return `a first visit shows the whole verse; one word: 1 shown; with neighbours: a line of ${ctx.all} right to left, 1 marked; whole verse: ${verse.all} shown (${want - 1} words and the end mark), 1 marked`;
 });
 
 await scenario("end-mark-with-last-word", async ({ page }) => {
@@ -883,6 +899,94 @@ await scenario("ink-not-cut", async ({ page }) => {
   assert(bad.length === 0, bad.join("; "));
   return `two high reaching words and a low one, in three views and in focus mode, desktop and phone (${looked} looks): the ink goes up to ${Math.round(most)} px beyond the word's line and no box cuts it`;
 });
+
+await scenario("neighbours-slide", async ({ page }) => {
+  // "The word with its neighbours" is one line of text that moves under a fixed middle. It must not be a new
+  // picture for every word: the marked word stands in the middle, the others keep their size and their line,
+  // and going on to the next word slides the line there.
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  await setView(page, "context");
+  await goWord(page, 1, 6, 1);
+  await fontsIn(page);
+  await sleep(600);
+  let moves = 0, least = Infinity, worstOff = 0, loosest = 0;
+  for (let i = 0; i < 8; i++) {
+    const watching = watch(page, 900);
+    await u.byLabel("Next word");
+    const frames = await watching;
+    const end = frames.at(-1).words;
+    const marked = Object.keys(end).filter((k) => end[k].marked);
+    assert(marked.length === 1, `step ${i + 1} marks ${marked.length} words`);
+    const id = marked[0];
+    const xs = frames.filter((f) => f.words[id]).map((f) => f.words[id].x);
+    const from = xs[0], to = xs.at(-1);
+    worstOff = Math.max(worstOff, Math.abs(to));
+    assert(Math.abs(to) <= 1, `after step ${i + 1} the middle of the marked word is ${to.toFixed(1)} px from the middle of the stage`);
+    assert(Math.abs(from - to) > 5, `step ${i + 1}: the word was already in the middle before it was marked (${from.toFixed(1)} px)`);
+    const between = xs.filter((x) => x > Math.min(from, to) + 1 && x < Math.max(from, to) - 1).length;
+    least = Math.min(least, between);
+    assert(between >= 3, `step ${i + 1}: the word went from ${from.toFixed(0)} px to the middle with ${between} pictures in between, so it jumped`);
+    for (let j = 1; j < xs.length; j++) assert(Math.abs(xs[j]) <= Math.abs(xs[j - 1]) + 0.5, `step ${i + 1}: the word moved away from the middle on its way (${xs[j - 1].toFixed(1)} to ${xs[j].toFixed(1)} px)`);
+    // The words that stay on the line move with it as one piece, and none leaves its line. While it moves, a
+    // browser may draw each word on a whole pixel, so two words can seem up to a pixel each out of step.
+    for (const k of Object.keys(end)) {
+      const both = frames.filter((f) => f.words[k] && f.words[id]);
+      if (both.length < frames.length) continue;
+      const gap = both.map((f) => f.words[k].x - f.words[id].x), ys = both.map((f) => f.words[k].y);
+      loosest = Math.max(loosest, Math.max(...gap) - Math.min(...gap), Math.max(...ys) - Math.min(...ys));
+      assert(Math.max(...gap) - Math.min(...gap) <= 2, `step ${i + 1}: word ${k} moved ${(Math.max(...gap) - Math.min(...gap)).toFixed(1)} px against the marked word while the line slid`);
+      assert(Math.max(...ys) - Math.min(...ys) <= 2, `step ${i + 1}: word ${k} moved ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)} px up or down`);
+    }
+    moves++;
+  }
+  const sizes = await page.evaluate(() => [...new Set([...document.querySelectorAll(".stage .w")].map((e) => getComputedStyle(e).fontSize))]);
+  assert(sizes.length === 1, `the words are set in ${sizes.length} font sizes: ${sizes.join(", ")}`);
+  // a tap on a neighbour brings it to the middle the same way (My pace: nothing else moves the line meanwhile)
+  await setMode(page, "My pace");
+  const next = await page.evaluate(() => { const all = [...document.querySelectorAll(".stage .w")], i = all.findIndex((e) => e.classList.contains("w--current")); return all.slice(0, i).reverse().find((e) => !e.classList.contains("w--end"))?.dataset.word ?? null; });
+  assert(next, "no word stands before the marked one to tap");
+  const watching = watch(page, 900);
+  await page.click(`.stage [data-word="${next}"]`);
+  const tapped = (await watching).filter((f) => f.words[next]).map((f) => f.words[next].x);
+  assert(Math.abs(tapped.at(-1)) <= 1 && Math.abs(tapped[0]) > 5, `a tapped neighbour went from ${tapped[0].toFixed(0)} px to ${tapped.at(-1).toFixed(1)} px from the middle`);
+  assert(tapped.filter((x) => Math.abs(x) > 1 && Math.abs(x) < Math.abs(tapped[0]) - 1).length >= 3, "a tapped neighbour jumped to the middle");
+  return `${moves} steps through 1:6 and 1:7: each time the marked word glides to the middle of the stage (at rest at most ${worstOff.toFixed(1)} px off, at least ${least} pictures on the way), the other words move with it as one line (never more than ${loosest.toFixed(1)} px out of step), all in one font size (${sizes[0]}); a tapped neighbour glides to the middle too`;
+});
+
+await scenario("long-verse-follows", async ({ page }) => {
+  // a verse longer than the screen: the box scrolls by itself so the marked word stays in sight, and glides there
+  await page.goto(URL_);
+  const u = ui(page);
+  await u.ready();
+  await goWord(page, 2, 282, 1);
+  await fontsIn(page);
+  await sleep(400);
+  let glides = 0, jumps = 0, steps = 0;
+  const lost = [], jumped = [];
+  for (let i = 0; i < 40; i++) {
+    const watching = watch(page, 500);
+    await u.byLabel("Next word");
+    const frames = await watching;
+    steps++;
+    const a = frames[0].scroll, b = frames.at(-1).scroll;
+    if (Math.abs(b - a) > 5) {
+      // a glide is seen on its way, at a place between where it began and where it ended; a jump is not
+      const between = new Set(frames.map((f) => Math.round(f.scroll)).filter((v) => v > Math.min(a, b) + 0.5 && v < Math.max(a, b) - 0.5)).size;
+      if (between >= 1) glides++; else { jumps++; jumped.push(`step ${i + 1}: ${frames.map((f) => Math.round(f.scroll)).filter((v, j, all) => j === 0 || v !== all[j - 1]).join(" ")}`); }
+    }
+    // once the scrolling has come to rest, the marked word is inside the box
+    let last = -1;
+    await until(async () => { const now = await page.evaluate(() => document.querySelector(".stage__arabic").scrollTop); const still = now === last; last = now; return still; }, "the scrolling to come to rest", 3000);
+    const inside = await page.evaluate(() => { const box = document.querySelector(".stage__arabic").getBoundingClientRect(), r = document.querySelector(".stage .w--current").getBoundingClientRect(); return r.top >= box.top - 1 && r.bottom <= box.bottom + 1; });
+    if (!inside) lost.push(i + 1);
+  }
+  assert(lost.length === 0, `the marked word was outside the box after steps ${lost.join(", ")}`);
+  assert(glides + jumps > 0, "the box never scrolled, so nothing was tried");
+  assert(jumps === 0, `the box jumped to the new line ${jumps} times and glided ${glides} times (scroll positions seen: ${jumped.join("; ")})`);
+  return `${steps} words into 2:282 on a phone: the marked word was always in sight, and the box glided to a new line ${glides} times and never jumped`;
+}, { viewport: { width: 390, height: 844 } });
 
 await scenario("several-words-step", async ({ page }) => {
   // surah 35 verse 1, reciter 7: twelve words have no times of their own and are shown together

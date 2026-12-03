@@ -3,6 +3,7 @@
 /* Dark theme (default) */
 :root {
   --color-bg: #121212;
+  --color-bg-clear: rgba(18, 18, 18, 0); /* the page colour, see-through: what a fade into the page ends in */
   --color-surface: #1e1e1e;
   --color-primary: #c9a227;
   --color-text: #e0e0e0;
@@ -19,6 +20,7 @@
 
 [data-theme="light"] {
   --color-bg: #f5f5f0;
+  --color-bg-clear: rgba(245, 245, 240, 0);
   --color-surface: #ffffff;
   --color-primary: #8a7118;
   --color-text: #222;
@@ -232,7 +234,8 @@ select {
    - what sticks out of a line counts as ink, not as something to scroll to (contain: layout on the lines);
    - the padding is room for that ink, so that the edge of a box cuts no mark. Measured over the 88,186
      word and end-mark glyphs of the 604 pages, in both drawings: at a line-height of 1.8 the ink leaves a
-     word's box by 0.42 of the font size at most; at 2.1 with the marked word enlarged by 1.12, by 0.43. */
+     word's box by 0.42 of the font size at most; at 2.1 with the marked word enlarged by 1.12, by 0.43;
+     in the moving line with the marked word enlarged by 1.3, by 0.81. */
 .stage__arabic {
   font-family: var(--font-arabic);
   color: var(--color-arabic);
@@ -265,7 +268,7 @@ select {
   display: inline-block;
   padding: 0 0.12em;
   border-radius: 0.2em;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
 }
 
 /* The words around the marked one are there to be read ahead, so they stay readable: at 0.6 their
@@ -290,34 +293,60 @@ select {
 .stage[data-view="word"][data-size="few"] .stage__arabic { font-size: calc(clamp(1.8rem, 15cqmin, 4rem) * var(--fit, 1)); }
 .stage[data-view="word"][data-size="many"] .stage__arabic { font-size: clamp(1.4rem, 8cqmin, 2.4rem); }
 
-/* the word with its neighbours: one line, the word itself large */
-.stage[data-view="context"] .stage__arabic { font-size: calc(clamp(1rem, 6cqw, 2.2rem) * var(--fit, 1)); }
-.stage[data-view="context"] .stage__lines {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25em;
+/* The word with its neighbours: one line of text that moves under a fixed middle. Every word keeps its
+   size and its place in the line; the marked one stands in the middle of the stage, enlarged where it
+   stands. Going on to the next word slides the line (the page sets the transform, see WordStage). */
+/* The font is a tenth of the stage's width, and no more than 0.22 of its height: the line with its padding is
+   3.5 times the font size high, so it takes at most 77% of a low stage (a phone held sideways). */
+.stage[data-view="context"] .stage__arabic { font-size: clamp(1.5rem, min(10cqw, 22cqh), 3.2rem); }
+.stage__arabic[data-layout="line"] {
+  position: relative;
+  width: 100%;
+  max-width: min(100%, 20em); /* WordStage counts on a line of 20 times the font size at most */
+  padding: 0.85em 0;
+  overflow: hidden;
+}
+@supports (overflow: clip) {
+  /* cut at the sides only, so no mark is cut above or below */
+  .stage__arabic[data-layout="line"] { overflow-x: clip; overflow-y: visible; }
+}
+.stage__arabic[data-layout="line"] .stage__lines {
+  position: relative;
+  width: max-content;
+  margin-left: 50%;
   white-space: nowrap;
+  transition: transform 0.3s ease-out;
 }
-.stage[data-view="context"] .nb {
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
+/* a gap of 0.9 of the font size between two words: the widest word of the Quran (6.1) grows by 0.91 on each side when enlarged */
+.stage__arabic[data-layout="line"] .w { padding: 0 0.45em; transition: opacity 0.3s ease, transform 0.3s ease-out; }
+.stage__arabic[data-layout="line"] .w--current { transform: scale(1.3); }
+.stage[data-size="few"] .stage__arabic[data-layout="line"] .w--current { transform: scale(1.15); }
+/* the line fades out towards both ends of the stage */
+.stage__arabic[data-layout="line"]::before,
+.stage__arabic[data-layout="line"]::after {
+  content: "";
+  position: absolute;
+  top: -1em;
+  bottom: -1em;
+  width: 14%;
+  z-index: 1;
+  pointer-events: none;
 }
-.stage[data-view="context"] .w--current { font-size: 2.3em; }
-.stage[data-view="context"][data-size="few"] .w--current { font-size: 1.6em; }
-.stage[data-view="context"][data-size="many"] .w--current { font-size: 1em; }
-.stage[data-view="context"][data-size="many"] .stage__lines { display: block; white-space: normal; }
-
-@container (max-width: 520px) {
-  .stage[data-view="context"] .w--far { display: none; }
-}
+.stage__arabic[data-layout="line"]::before { left: 0; background: linear-gradient(to right, var(--color-bg), var(--color-bg-clear)); }
+.stage__arabic[data-layout="line"]::after { right: 0; background: linear-gradient(to left, var(--color-bg), var(--color-bg-clear)); }
+/* a step of many words does not fit a line: it is shown as a block, like a verse */
+.stage[data-view="context"] .stage__arabic[data-layout="scroll"] { font-size: clamp(1.4rem, 7.5cqmin, 2.6rem); line-height: 2.1; }
 
 /* the whole verse: the word is lit and enlarged in place, the rest is dimmed */
 .stage[data-view="verse"] .stage__arabic { font-size: clamp(1.4rem, 7.5cqmin, 2.6rem); line-height: 2.1; padding-left: 0.8em; padding-right: 0.8em; }
 .stage[data-view="verse"] .w { padding: 0 0.3em; }
 .stage[data-view="verse"] .w--current { background: var(--color-mark); transform: scale(1.12); }
 .stage[data-view="verse"][data-size="many"] .w--current { transform: none; }
+
+/* someone who asked the system for less motion gets the same places without the glide */
+@media (prefers-reduced-motion: reduce) {
+  .stage__lines, .w { transition: none !important; }
+}
 
 .stage__transliteration {
   font-size: 1.2rem;
