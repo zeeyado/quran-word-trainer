@@ -15,11 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,9 +35,31 @@ jobs:
       - run: npm run build
 
       - uses: actions/configure-pages@v5
+
+      # The upload carries the number of the attempt in its name, and the deploy job is told that name.
+      # A run keeps the uploads of its earlier attempts, and the deploy step refuses to choose between
+      # two of one name. So "Re-run all jobs" uploads under a new name, and "Re-run failed jobs" after a
+      # failed deploy finds the one upload that is there.
+      - id: artifact
+        run: echo "name=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ steps.artifact.outputs.name }}
           path: dist
 
+  # A job of its own, as the deploy action recommends. The deploy step asks GitHub once for the upload
+  # and fails when it is not listed yet. As a step right after the upload it asked 0.3 s later and was
+  # told there was none (2026-12-03; many projects have met this since November 2026, see issue 451 of
+  # actions/deploy-pages). From here it asks after a new runner has started.
+  # Should it fail that way all the same, "Re-run failed jobs" runs only this job again.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
